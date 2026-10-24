@@ -23,7 +23,8 @@
       "Bash(git branch --show-current)",
       "Bash(git worktree list:*)",
       "Bash(.claude/scripts/wave-status.sh:*)",
-      "Bash(.claude/scripts/review-package.sh:*)"
+      "Bash(.claude/scripts/review-package.sh:*)",
+      "Bash(.claude/scripts/land-branch.sh:*)"
     ],
     "deny": [
       "Bash(git reset --hard:*)",
@@ -87,23 +88,11 @@
       "Read(**/.envrc)"
     ],
     "ask": [
-      "Bash(git push:*)",
-      "Bash(git merge:*)",
-      "Bash(git rebase:*)",
-      "Bash(git checkout:*)",
-      "Bash(git restore:*)",
-      "Bash(git stash:*)",
-      "Bash(git worktree remove:*)",
-      "Bash(git worktree prune:*)",
-      "Bash(.claude/scripts/land-branch.sh:*)",
       "Edit(/.claude/settings.json)",
       "Edit(/.claude/settings.local.json)",
       "Edit(/.claude/hooks/**)",
       "Edit(/.claude/scripts/**)",
       "Edit(/.claude/agents/**)",
-      "Bash(rm -r:*)",
-      "Bash(rm -R:*)",
-      "Bash(rm --recursive:*)",
       "Bash(gh pr create:*)",
       "Bash(gh pr merge:*)",
       "Bash(npm install:*)",

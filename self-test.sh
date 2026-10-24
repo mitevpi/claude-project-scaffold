@@ -153,6 +153,19 @@ setting() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(e
 [ "$(setting 'all(r in d["permissions"]["ask"] for r in ["Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)", "Edit(/.claude/hooks/**)", "Edit(/.claude/scripts/**)", "Edit(/.claude/agents/**)"])')" = "True" ] \
   && ok "settings.json asks before an edit to the settings, hooks, scripts, or agents" \
   || bad "settings.json lets an agent edit its own controls without asking"
+# An ask rule prompts even in auto mode and wins over every allow rule, so a
+# redundant one returns at every use. Keep ask for outward actions and
+# dependencies. The deny list and the hook block the destructive git forms,
+# and the auto mode classifier judges the rest.
+[ "$(setting 'not any(r in d["permissions"]["ask"] for r in ["Bash(git push:*)", "Bash(git merge:*)", "Bash(git rebase:*)", "Bash(git checkout:*)", "Bash(git restore:*)", "Bash(git stash:*)", "Bash(git worktree remove:*)", "Bash(git worktree prune:*)", "Bash(rm -r:*)", "Bash(.claude/scripts/land-branch.sh:*)"])')" = "True" ] \
+  && ok "settings.json does not ask before a reversible git command or a landing" \
+  || bad "settings.json asks before a reversible git command or a landing"
+[ "$(setting '"Bash(.claude/scripts/land-branch.sh:*)" in d["permissions"]["allow"]')" = "True" ] \
+  && ok "settings.json lets the main session land with no prompt" \
+  || bad "settings.json does not allow land-branch.sh"
+[ "$(setting 'all(r in d["permissions"]["ask"] for r in ["Bash(gh pr create:*)", "Bash(gh pr merge:*)", "Bash(npm install:*)"])')" = "True" ] \
+  && ok "settings.json still asks before a pull request or a dependency change" \
+  || bad "settings.json no longer asks before a pull request or a dependency change"
 
 # The Read deny rules must cover real secret files at any depth, and must not
 # cover .env.example, which the manual tells the agent to read. The matcher
@@ -778,7 +791,7 @@ checks = [
     "Bash(npm test)" in p.get("allow", []),
     "Bash(make deploy:*)" in p.get("deny", []),
     "Bash(git reset --hard:*)" in p.get("deny", []),
-    "Bash(git push:*)" in p.get("ask", []),
+    "Bash(gh pr create:*)" in p.get("ask", []),
     "block-subagent-git.sh" in hooks,
     "session-start-git-context.sh" in hooks,
     d.get("model") == "sonnet",

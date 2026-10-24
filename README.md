@@ -107,9 +107,9 @@ which layer is doing the work.
 1. **Mechanical.** `settings.json` deny rules and settings, and the three hooks. These
    run outside the model. `git reset --hard`, forced worktree removal, and `rm -rf` are
    denied, and the git hook blocks the destructive git commands again in the forms a deny
-   rule cannot match, such as `git -C <path> reset --hard`. `git push` and `npm install`
-   ask first. A subagent cannot push, branch, merge, or rebase at all, and it cannot
-   spawn a subagent of its own.
+   rule cannot match, such as `git -C <path> reset --hard`. A pull request and a
+   dependency change ask first. A subagent cannot push, branch, merge, or rebase at all,
+   and it cannot spawn a subagent of its own.
 2. **Configured.** The agent definitions in `agents/`. A `researcher` and a `reviewer`
    hold no write tools and no shell, so they cannot write a file even when told to. This
    is a property of the configuration, not of the agent's cooperation.
@@ -393,7 +393,19 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
 - **The hook limits the main session only a little.** It identifies a subagent by
   fields in the tool payload. For the main session it blocks only the destructive
   commands that `settings.json` also denies. Every other git command in the main
-  session rests on the ask rules and on your review.
+  session rests on the permission mode: in auto mode the classifier judges it, in
+  manual mode you approve it.
+- **Ask rules are for outward actions only.** An `ask` rule prompts even in auto mode,
+  and it wins over every allow rule in every settings file, so "Yes, and don't ask
+  again" never removes it. The scaffold asks before a pull request, a dependency
+  change, Docker, Terraform, kubectl, and an edit of its own controls. It does not ask
+  before a reversible git command, a push, or a landing. For a FULL project, add deny
+  rules for the release branch (the template's usage block lists them).
+- **Auto mode reads its trust boundary from user settings only.** The classifier ignores
+  `autoMode` in a project's `.claude/settings.json`. Name your source-control account in
+  `autoMode.environment` in `~/.claude/settings.json`, and keep `"$defaults"` in the
+  list: an environment written for one repository and without `"$defaults"` makes every
+  other repository look external.
 - **An agent could try to rewrite its own controls.** `settings.json` asks before any
   edit to the settings, the hooks, the scripts, or the agent definitions, and the hook
   blocks a subagent's shell writes to them, such as a redirection or `sed -i`. The main

@@ -20,6 +20,12 @@ instead. The two files differ only in the Git section's branch model.
 5. For a non-Claude agent, symlink `AGENTS.md` to this file. Do not keep two copies.
 6. Add an allow rule to `.claude/settings.json` for each test, lint, and typecheck
    command, such as `"Bash(npm test:*)"`. A background agent waits at every prompt.
+7. FULL variant only: add deny rules for the release branch to `.claude/settings.json`:
+   `"Bash(git switch main)"`, `"Bash(git checkout main)"`, `"Bash(git push * main)"`,
+   and `"Bash(git push *:main)"`. A deny rule blocks with no prompt. The shared
+   settings cannot hold them, because a LIGHT project commits to `main`.
+8. Keep `ask` rules for outward actions and dependencies only. An ask rule prompts even
+   in auto mode and wins over every allow rule, so "don't ask again" never sticks.
 -->
 
 This is the internal operating manual for this repository. Claude reads it first, in every
@@ -98,10 +104,10 @@ where it and this repo would collide. Everything else follows the plugin.
   dispatch overrides its `model:` field. The `reviewer` holds no shell. Before any review
   that the SDD scripts do not package, run `.claude/scripts/review-package.sh <base>
   <head>`, and give the reviewer the printed path in place of the template's git commands.
-- **Finishing a branch.** `superpowers:finishing-a-development-branch` presents three
-  options, and the choice belongs to the repo owner. Present the menu. Do not pre-empt it.
-  **One override:** for option 1, land the branch with `land-branch.sh` from the Git
-  section, not with the skill's `git merge`, and say so.
+- **Finishing a branch.** Approving a plan, or a design in chat, approves its landing
+  (`Integration:` land, the default; keep; or PR). To land, skip the finish menu, run
+  `land-branch.sh`, and report the SHAs, the commits, and the undo. Show the menu if a
+  load-bearing finding remains or the script refuses. A live instruction beats the plan.
 
 ## Git
 
@@ -113,15 +119,17 @@ where it and this repo would collide. Everything else follows the plugin.
   for unrelated work. You may create these without permission.
 - **Land a branch with `.claude/scripts/land-branch.sh <branch> {{main}}`.** It
   rebases, fast-forwards the base, removes the branch's worktree, and deletes the branch,
-  from any checkout, so that history stays linear. It asks the owner first, as `git merge`
-  and `git rebase` do. It refuses, and loses nothing, when a worktree holds uncommitted
-  work or the rebase conflicts: report the refusal and stop. Never land a branch by hand.
-  When `{{main}}` tracks a remote, run `git pull --ff-only` in its checkout first.
-- **Every other branch and worktree is off-limits without a request in that turn.** Do not
-  switch to, merge, rebase onto, or delete one. Report a dirty tree at the start of a
-  task. Never stash, reset, or commit someone else's work to reach a clean state.
+  from any checkout, so that history stays linear. It runs with no prompt, and the hook
+  blocks it for a subagent. It refuses, and loses nothing, when a worktree holds
+  uncommitted work or the rebase conflicts: report the refusal and stop. Never land a
+  branch by hand. When `{{main}}` tracks a remote, run `git pull --ff-only` in its
+  checkout first.
+- **Your own branches and worktrees need no permission.** Switch between them and the
+  base, remove a clean worktree you made, and delete your landed branch with `git branch
+  -d`. Anything on a branch or worktree you did not make needs a request in that turn.
+  Report a dirty tree first. Never stash, reset, or commit someone else's work.
 - **Use `git switch` for branches and `git restore` for files.** `git checkout` does both,
-  and can discard edits, so it asks first.
+  and can discard edits.
 
 These git rules are a deliberate override of the plugin's defaults, not drift.
 
@@ -147,7 +155,8 @@ These git rules are a deliberate override of the plugin's defaults, not drift.
 - `git reset --hard`, `git clean`, a forced worktree removal, or anything else that
   destroys uncommitted work you did not create.
 - A commit with a secret, a `.env` file, a credential, a large binary, or a vendored
-  dependency. A push or a PR that nobody asked for in that request.
+  dependency. A push or a PR that nobody asked for in that request. A requested push
+  needs no second confirmation.
 
 ## Parallel agents
 
