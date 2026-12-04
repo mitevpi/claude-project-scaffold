@@ -94,7 +94,7 @@ fi
 if [ -f "$ROOT/README.md" ]; then
   lines=$(wc -l < "$ROOT/README.md" | tr -d ' ')
   if [ "$lines" -gt "$README_BUDGET" ]; then
-    caution "README.md is $lines lines, over the ~$README_BUDGET budget. Cut it, and link to docs/ for detail."
+    caution "README.md is $lines lines, over the ~$README_BUDGET budget. Cut it, and link to docs/ for detail. README_LINE_BUDGET changes the limit."
   else
     ok "README.md is $lines lines (budget ~$README_BUDGET)"
   fi

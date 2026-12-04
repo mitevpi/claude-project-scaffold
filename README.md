@@ -19,8 +19,8 @@ mistakes. The goal is work that you can review, not work that you must trust.
 | `README.md` | A short template for people. |
 | `.claude/settings.json` | Permission rules, the Bash sandbox, and the hooks. It also removes Claude's co-author line from commits. |
 | `.claude/hooks/` | Stop a subagent from changing branches or pushing, block destructive git commands, format each edited file, and show each new session the work already in progress. |
-| `.claude/agents/` | `researcher` and `reviewer` can only read. `implementer` and `wave-implementer` write inside the files you name. The second one works in its own worktree. |
-| `.claude/scripts/` | `check.sh` and `format.sh`, which you fill in. `land-branch.sh` merges a finished branch after the check passes. `check-claude-md.sh` checks the install. |
+| `.claude/agents/` | `researcher` and `reviewer` can only read. `implementer` and `wave-implementer` can write. Their brief names the files, and `wave-implementer` works in its own worktree. |
+| `.claude/scripts/` | `check.sh` and `format.sh`, which you fill in. `land-branch.sh` rebases a finished branch onto the base and fast-forwards it after the check passes. `check-claude-md.sh` checks the install. |
 | `.claude/skills/` | `parallel-agent-safety`, for agents that run at the same time, and `ste-writing`, for plain technical English. |
 
 The installer also adds `.gitignore` entries for agent worktrees and scratch files.
@@ -72,8 +72,9 @@ claude plugin install impeccable@impeccable
 ```
 
 It refreshes each file that the project did not change, and adds new ones. It keeps
-each file that the project changed, and names it. It never changes `CLAUDE.md` or
-`README.md`. When their templates changed, it prints the command that shows the
+each file that the project changed, and names it. It merges new rules and hooks into
+`settings.json`, and keeps the ones the project removed out. It never changes
+`CLAUDE.md` or `README.md`. When their templates changed, it prints the command that shows the
 change.
 
 ## Limits

@@ -725,7 +725,7 @@ PY2
   cp "$target/README.md" "$tmp/readme.saved"
   seq 151 > "$target/README.md"
   case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
-    *warn*"README.md is 151 lines"*) ok "check-claude-md.sh warns about a README over 150 lines" ;;
+    *warn*"README.md is 151 lines"*README_LINE_BUDGET*) ok "check-claude-md.sh warns about a README over 150 lines, and names README_LINE_BUDGET" ;;
     *) bad "check-claude-md.sh did not warn about a 151-line README" ;;
   esac
   case "$(README_LINE_BUDGET=200 "$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
@@ -1059,8 +1059,10 @@ PY
   echo "# customised by this project" >> "$up/.claude/agents/researcher.md"
   # The project removes what it does not want, as the README invites.
   rm -rf "$up/.claude/skills/ste-writing"
-  # The project's docs/ is its own: one document it wrote, and no index.
-  rm -rf "$up/docs"; mkdir -p "$up/docs"; echo "# project notes" > "$up/docs/notes.md"
+  # The project's docs/ is its own: a stub that an older install shipped, and a
+  # document it wrote.
+  mkdir -p "$up/docs"; echo "# Documentation index" > "$up/docs/index.md"
+  echo "# project notes" > "$up/docs/notes.md"
   settings_edit "$up/.claude/settings.json" 'd["permissions"]["ask"].remove("Bash(docker:*)")'
   git -C "$up" add -A; git -C "$up" commit -qm "install and customise"
   manual_before=$(cat "$up/CLAUDE.md")
@@ -1109,7 +1111,9 @@ h["command"] = h["command"] + " # v2"'
     || bad "--update did not record the new scaffold commit"
 
   # A choice the project made survives the update.
-  [ ! -e "$up/docs/index.md" ] && [ "$(cat "$up/docs/notes.md")" = "# project notes" ] \
+  [ "$(cat "$up/docs/index.md")" = "# Documentation index" ] \
+    && [ "$(cat "$up/docs/notes.md")" = "# project notes" ] \
+    && [ "$(ls "$up/docs")" = "$(printf 'index.md\nnotes.md')" ] \
     && ok "--update leaves the project's docs/ as it is" \
     || bad "--update changed the project's docs/"
   [ ! -e "$up/.claude/skills/ste-writing/SKILL.md" ] \

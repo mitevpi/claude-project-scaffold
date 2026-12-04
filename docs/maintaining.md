@@ -47,4 +47,4 @@ These were observed on Claude Code 2.1.336. The parallel-agent tools depend on t
 - **`CLAUDE-light.md` is generated** from `CLAUDE-template.md` and
   `dev/light-variant.md`. The two manuals differ only in the git branch model.
 - **A personal skill with the same name wins over a project skill.** The check warns
-  when a personal `parallel-agent-safety` or `ste-writing` exists.
+  when a personal copy of a project skill differs from it.

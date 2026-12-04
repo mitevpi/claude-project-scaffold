@@ -8,7 +8,10 @@ is not a security boundary. Run untrusted work in a container.
 1. **Settings and hooks.** They run outside the model, so the agent cannot ignore them.
    - `settings.json` denies destructive commands, such as `git reset --hard`, a force
      push, and `rm -rf`. It asks first before a pull request, a dependency change,
-     Docker, Terraform, kubectl, and an edit to the scaffold's own controls.
+     Docker, `terraform apply`, kubectl, and an edit to the scaffold's own controls.
+   - An ask rule prompts even in auto mode, and it wins over every allow rule, so
+     "don't ask again" never removes it. The scaffold does not ask before a push,
+     `land-branch.sh`, or `check.sh`.
    - The Bash sandbox limits where a command writes and which hosts it reaches. It is
      the only control that sees what a command does, not only its text.
    - `block-subagent-git.sh` limits what a subagent can do with git (see below).
@@ -54,6 +57,13 @@ Every other git command depends on the permission mode.
 - **Two sessions in one checkout share one working tree.** Each can commit, stash, and
   switch branches. The session-start hook warns, but it does not lock. Start each
   parallel session in its own worktree.
+- **The sandbox does not block Bash writes to `.claude/scripts/`.** It blocks them for
+  the settings, hooks, agents, and skills. `land-branch.sh` runs `check.sh` from the
+  base branch's last commit, so an uncommitted edit does not change the check. Read
+  every diff that touches `.claude/`.
+- **Agent teams share one working directory.** A teammate gets no worktree. With teams
+  turned on, a named Agent call starts a teammate unless it sets isolation itself.
+  `wave-implementer` always does. Do not use teams for agents that write.
 - **Worktree isolation reads commands, not their effects.** A `cp` or a redirect from an
   isolated agent can still write into the main checkout.
 - **Parallel agents share ports, databases, and caches** unless each brief names its own.
