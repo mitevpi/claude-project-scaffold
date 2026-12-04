@@ -387,7 +387,7 @@ notes an identical one, which still runs in place of the project copy. Keep one 
 
 A plugin would namespace the skills, which ends the shadowing above. It would cost more
 than that. Committing `enabledPlugins` does not install a plugin: each person runs
-`claude plugin install` once per clone, and until then the read-only `reviewer` and
+`claude plugin install` first, and until then the read-only `reviewer` and
 `researcher` are missing. A plugin cannot ship permission rules, Claude Code ignores
 `hooks` and `permissionMode` in a plugin's agents, and the allow rules need fixed paths
 for the scripts. So the hooks, the settings, and `land-branch.sh` stay in the project,
@@ -407,22 +407,36 @@ with a UI, `./install.sh --frontend <target>` adds three things, and combines wi
   at it, with no request needed. Product copy follows the brand voice, not the ASD-STE100
   rules.
 - **Plugin settings in `.claude/settings.json`.** They enable `impeccable@impeccable` and
-  declare its marketplace, so every teammate runs one version. They turn the
-  `frontend-design` plugin off, because two design skills give two answers. Each person
-  still runs `claude plugin install impeccable@impeccable --scope project` once.
+  declare its marketplace, so Claude Code can find it. They turn the `frontend-design`
+  plugin off, because two design skills give two answers. Enabling a plugin does not
+  install it: each person runs `claude plugin install impeccable@impeccable` once per
+  machine.
 - **A `.gitignore` entry for `.impeccable/config.local.json` only.** Impeccable's shared
   config must stay tracked. Its runtime directories ignore themselves.
 
 The plugin ships its own detector hooks, so nothing needs `impeccable hooks on`. That
 command writes Claude Code settings from a binary, past the ask rules that guard them, so
 the rule file tells the agent not to run it. The check script warns when `PRODUCT.md` or
-`DESIGN.md` is missing, when a personal copy of Impeccable sits beside the plugin, and when
-the plugin settings are gone. It fails when `.gitignore` hides all of `.impeccable/`.
+`DESIGN.md` is missing, when the plugin is not installed for every project, when a personal
+copy of Impeccable sits beside the plugin, and when the plugin settings are gone. It fails when `.gitignore` hides all of `.impeccable/`.
 `install.sh --update` keeps the profile, because `.claude/scaffold-version` records it.
 
 The profile does not copy Impeccable into the project. Impeccable is versioned upstream
 and downloads its engine on first run. A copy would drift from upstream, as two copies
 of any skill do.
+
+**Why a user-scope install.** A user-scope plugin loads in every project on the machine,
+with the profile or without it. One install has one version, and one update reaches
+every project. A project-scope install serves one clone, so each clone needs its own
+install and its own update. A personal copy in `~/.claude/skills/` is a second install
+that can run a second version. The check script warns when Impeccable is not installed,
+when it is installed for one project only, and when a personal copy sits beside the
+plugin. Impeccable's marketplace does not update itself unless you turn auto-update on
+for it in `/plugin`. Otherwise, update it by hand:
+
+```bash
+claude plugin marketplace update impeccable && claude plugin update impeccable@impeccable
+```
 
 ## What it is good for
 

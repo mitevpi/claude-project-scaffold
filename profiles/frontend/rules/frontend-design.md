@@ -5,6 +5,13 @@ meets the rest of this manual. `install.sh --frontend` installed this file. It h
 `paths:` list, so it loads in every session: the skill order below governs planning,
 before any UI file is open.
 
+## Install
+
+Impeccable is a user-scope plugin: one install per machine serves every project. If the
+`impeccable:impeccable` skill is missing, tell the owner to run
+`claude plugin install impeccable@impeccable`. Do not copy the skill into
+`~/.claude/skills/` or into the project: a second copy runs a second version.
+
 ## Which skill decides what
 
 - **`superpowers:brainstorming` decides what to build and why.** It ends at an approved

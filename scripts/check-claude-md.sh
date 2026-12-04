@@ -532,6 +532,32 @@ if [ -f "$ROOT/.claude/rules/frontend-design.md" ]; then
       *) caution "settings.json does not enable impeccable@impeccable, so the frontend rules point at a plugin that is not on" ;;
     esac
   fi
+  # The plugin is installed per machine. At user scope, one install serves
+  # every project. The plugin record says which scope it has.
+  if command -v python3 >/dev/null 2>&1; then
+    config_dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+    imp_report=$(python3 - "$config_dir/plugins/installed_plugins.json" <<'PY'
+import json, sys
+try:
+    entries = json.load(open(sys.argv[1])).get("plugins", {}).get("impeccable@impeccable") or []
+except (OSError, ValueError, AttributeError):
+    entries = []
+user = [e for e in entries if e.get("scope") == "user"]
+install = "Install it once for every project: claude plugin install impeccable@impeccable"
+if user:
+    version = user[0].get("version")
+    print("ok Impeccable%s is installed for every project" % (" " + version if version else ""))
+elif entries:
+    print("warn Impeccable is installed only for one project. " + install)
+else:
+    print("warn Impeccable is not installed on this machine. " + install)
+PY
+)
+    case "$imp_report" in
+      ok\ *) ok "${imp_report#ok }" ;;
+      warn\ *) caution "${imp_report#warn }" ;;
+    esac
+  fi
   # A personal copy of the skill beside the plugin registers Impeccable twice,
   # often at two versions.
   if [ -f "${HOME:-}/.claude/skills/impeccable/SKILL.md" ]; then

@@ -458,9 +458,10 @@ if [ "$frontend" -eq 1 ]; then
 
 Frontend profile:
 
-  - Each person installs the Impeccable plugin once per clone. settings.json
-    enables it, but enabling does not install it:
-      claude plugin install impeccable@impeccable --scope project
+  - Each person installs the Impeccable plugin once per machine, at user
+    scope, so every project has it. settings.json enables it, but enabling
+    does not install it:
+      claude plugin install impeccable@impeccable
   - Then run /impeccable init in Claude Code. It writes PRODUCT.md and
     DESIGN.md. Commit both.
 FRONT

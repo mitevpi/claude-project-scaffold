@@ -978,6 +978,26 @@ PY
     *"warn  a personal copy of Impeccable"*) ok "check-claude-md.sh warns about a personal Impeccable copy beside the plugin" ;;
     *) bad "check-claude-md.sh missed a personal Impeccable copy" ;;
   esac
+  # One user-scope install serves every project. The check reads the plugin
+  # record and asks for that install when it is missing or project-scoped.
+  imp="$tmp/imp-config"; mkdir -p "$imp/plugins"
+  printf '{"plugins": {}}\n' > "$imp/plugins/installed_plugins.json"
+  case "$(HOME="$tmp/no-home" CLAUDE_CONFIG_DIR="$imp" "$fe/.claude/scripts/check-claude-md.sh" "$fe" 2>&1)" in
+    *"warn  Impeccable is not installed on this machine"*) ok "check-claude-md.sh asks for Impeccable when it is not installed" ;;
+    *) bad "check-claude-md.sh did not notice that Impeccable is not installed" ;;
+  esac
+  printf '{"plugins": {"impeccable@impeccable": [{"scope": "project", "projectPath": "/elsewhere", "version": "4.13.1"}]}}\n' \
+    > "$imp/plugins/installed_plugins.json"
+  case "$(HOME="$tmp/no-home" CLAUDE_CONFIG_DIR="$imp" "$fe/.claude/scripts/check-claude-md.sh" "$fe" 2>&1)" in
+    *"warn  Impeccable is installed only for one project"*) ok "check-claude-md.sh asks for a user-scope install over a project-scope one" ;;
+    *) bad "check-claude-md.sh accepted a project-scope Impeccable install" ;;
+  esac
+  printf '{"plugins": {"impeccable@impeccable": [{"scope": "user", "version": "4.13.1"}]}}\n' \
+    > "$imp/plugins/installed_plugins.json"
+  case "$(HOME="$tmp/no-home" CLAUDE_CONFIG_DIR="$imp" "$fe/.claude/scripts/check-claude-md.sh" "$fe" 2>&1)" in
+    *"ok    Impeccable 4.13.1 is installed for every project"*) ok "check-claude-md.sh accepts a user-scope Impeccable install" ;;
+    *) bad "check-claude-md.sh did not accept a user-scope Impeccable install" ;;
+  esac
   echo '.impeccable/' >> "$fe/.gitignore"
   HOME="$tmp/no-home" "$fe/.claude/scripts/check-claude-md.sh" "$fe" >/dev/null 2>&1 \
     && bad "check-claude-md.sh accepted a .gitignore that hides all of .impeccable/" \
