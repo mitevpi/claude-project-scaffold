@@ -583,11 +583,12 @@ if [ -x "$ROOT/install.sh" ]; then
     ".worktreeinclude" \
     ".claude/skills/parallel-agent-safety/SKILL.md" \
     ".claude/skills/ste-writing/SKILL.md" \
-    ".claude/scripts/check-claude-md.sh" \
-    "docs/index.md"
+    ".claude/scripts/check-claude-md.sh"
   do
     [ -e "$target/$path" ] && ok "installed $path" || bad "install.sh did not create $path"
   done
+  # A project creates docs/ when it needs one. The scaffold ships none.
+  [ -e "$target/docs" ] && bad "install.sh created docs/" || ok "install.sh creates no docs/"
 
   # git decides what is ignored, so ask git rather than grep the file.
   for probe in ".worktrees/x/f" ".claude/worktrees/x/f" ".superpowers/sdd/f"; do
@@ -712,11 +713,13 @@ PY2
   cp -R "$tmp/ste-writing.saved" "$target/.claude/skills/ste-writing"
   cp "$tmp/manual.saved" "$target/CLAUDE.md"
 
-  # The docs stubs carry placeholders too. The check warns about them.
+  # A document in docs/ can hold a placeholder too. The check warns about it.
+  mkdir -p "$target/docs"; echo '{{TODO}}' > "$target/docs/notes.md"
   case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
-    *warn*docs/architecture.md*) ok "check-claude-md.sh warns about placeholders left in docs/" ;;
+    *warn*docs/notes.md*) ok "check-claude-md.sh warns about placeholders left in docs/" ;;
     *) bad "check-claude-md.sh did not warn about placeholders in docs/" ;;
   esac
+  rm -rf "$target/docs"
 
   # The check must catch a hook that is on disk but not wired into settings.
   # Without the wiring, the hook never runs, and a pass is false confidence.
@@ -1038,6 +1041,8 @@ PY
   echo "# customised by this project" >> "$up/.claude/agents/researcher.md"
   # The project removes what it does not want, as the README invites.
   rm -rf "$up/.claude/skills/ste-writing"
+  # The project's docs/ is its own: one document it wrote, and no index.
+  rm -rf "$up/docs"; mkdir -p "$up/docs"; echo "# project notes" > "$up/docs/notes.md"
   settings_edit "$up/.claude/settings.json" 'd["permissions"]["ask"].remove("Bash(docker:*)")'
   git -C "$up" add -A; git -C "$up" commit -qm "install and customise"
   manual_before=$(cat "$up/CLAUDE.md")
@@ -1086,6 +1091,9 @@ h["command"] = h["command"] + " # v2"'
     || bad "--update did not record the new scaffold commit"
 
   # A choice the project made survives the update.
+  [ ! -e "$up/docs/index.md" ] && [ "$(cat "$up/docs/notes.md")" = "# project notes" ] \
+    && ok "--update leaves the project's docs/ as it is" \
+    || bad "--update changed the project's docs/"
   [ ! -e "$up/.claude/skills/ste-writing/SKILL.md" ] \
     && ok "--update does not restore a file the project deleted" \
     || bad "--update restored a file the project deleted"
@@ -1749,12 +1757,6 @@ cp "$ROOT/.claude/settings.json" "$df_tmp/settings.json"
   && ok ".claude/settings.json holds every payload rule, hook, and key" \
   || bad ".claude/settings.json lacks part of the payload settings. Merge settings.json into it."
 rm -rf "$df_tmp"
-# docs/ ships to every target, so it may hold only the stubs. A spec or plan
-# written here belongs in dev/specs/ or dev/plans/.
-extra=$(cd "$ROOT" && git ls-files --cached --others --exclude-standard docs \
-  | grep -vxE 'docs/(index|architecture)\.md|docs/research/\.gitkeep|docs/superpowers/(specs|plans)/\.gitkeep')
-[ -z "$extra" ] && ok "docs/ holds only the stubs that ship" \
-  || bad "docs/ holds files that would ship to every target: $extra"
 df_out=$("$ROOT/.claude/scripts/check-claude-md.sh" "$ROOT" 2>&1); df_code=$?
 [ "$df_code" -eq 0 ] && ok "check-claude-md.sh passes on the scaffold repository itself" \
   || { bad "check-claude-md.sh fails on the scaffold repository itself"; printf '%s\n' "$df_out" | grep FAIL | sed 's/^/          /'; }

@@ -427,10 +427,9 @@ for skill in "$ROOT"/.claude/skills/*/SKILL.md; do
 done
 
 # --- 10. docs tree -----------------------------------------------------------
-[ -f "$ROOT/docs/index.md" ] && ok "docs/index.md" || caution "docs/index.md is missing"
-# The docs stubs carry placeholders too, and the manual sends the agent to
-# docs/architecture.md. A new project may not have the content yet, so this
-# warns instead of failing.
+# The scaffold ships no docs/, but an older install shipped stubs with
+# placeholders. A document in progress may hold one too, so this warns
+# instead of failing.
 for doc in "$ROOT"/docs/*.md; do
   [ -f "$doc" ] || continue
   n=$(grep -cE "$placeholder_re" "$doc" || true)
@@ -440,9 +439,6 @@ for doc in "$ROOT"/docs/*.md; do
     left="${left:+$left and }its usage block"
   fi
   [ -n "$left" ] && caution "${doc#"$ROOT"/} still holds $left. Fill it in, or delete it and its links."
-done
-for dir in "docs/superpowers/specs" "docs/superpowers/plans"; do
-  [ -d "$ROOT/$dir" ] && ok "$dir/" || caution "$dir/ is missing. Superpowers writes there."
 done
 
 # --- 11. The Superpowers alignment still holds ---------------------------------

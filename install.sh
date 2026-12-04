@@ -34,7 +34,6 @@
 #   settings.json        -> <target>/.claude/settings.json, merged into an
 #                           existing file rather than skipped (see below)
 #   agents/  hooks/  scripts/  skills/  -> <target>/.claude/
-#   docs/                -> <target>/docs/
 #   .worktreeinclude     -> <target>/.worktreeinclude
 #   and it appends the Claude and Superpowers block to <target>/.gitignore
 #
@@ -301,8 +300,6 @@ if [ "$update" -eq 1 ]; then
       fi
     done < <(git -C "$SCAFFOLD" diff --no-renames --name-only --diff-filter=D "$old_commit" "$new_commit" -- agents hooks scripts skills)
   fi
-  # docs/ is project content once installed. Add only what is missing.
-  copy_tree "$SRC/docs" "$TARGET/docs" >/dev/null
   update_file "$SRC/.worktreeinclude" "$TARGET/.worktreeinclude" ".worktreeinclude"
 else
   echo "Installing the $variant variant into $TARGET"
@@ -313,7 +310,6 @@ else
   for dir in agents hooks scripts skills; do
     copy_tree "$SRC/$dir" "$TARGET/.claude/$dir"
   done
-  copy_tree "$SRC/docs" "$TARGET/docs"
   copy_file "$SRC/.worktreeinclude" "$TARGET/.worktreeinclude"
 fi
 
