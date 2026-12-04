@@ -6,6 +6,8 @@
 #   ./install.sh --light <target-repo>    install the light CLAUDE.md variant
 #   ./install.sh --force <target-repo>    overwrite files that already exist
 #   ./install.sh --update <target-repo>   bring an earlier install up to date
+#   ./install.sh --frontend <target-repo> add the Impeccable frontend profile;
+#                                          combines with --light and --update
 #
 # It installs the scaffold's committed HEAD, never its working tree, so a
 # stray local file such as a .DS_Store never reaches a target. It records the
@@ -36,6 +38,14 @@
 #   .worktreeinclude     -> <target>/.worktreeinclude
 #   and it appends the Claude and Superpowers block to <target>/.gitignore
 #
+# With --frontend, for a project with a UI:
+#   profiles/frontend/rules/frontend-design.md -> <target>/.claude/rules/
+#   profiles/frontend/settings.json            merged into .claude/settings.json:
+#                                              it enables the Impeccable plugin
+#                                              and turns frontend-design off
+#   and a .gitignore entry for .impeccable/config.local.json
+# The profile is recorded, so --update keeps it.
+#
 # It never overwrites an existing file unless you pass --force. It reports
 # every file it skipped, so nothing goes missing quietly.
 #
@@ -52,6 +62,7 @@ variant="full"
 variant_set=0
 force=0
 update=0
+frontend=0
 target=""
 
 while [ $# -gt 0 ]; do
@@ -60,6 +71,7 @@ while [ $# -gt 0 ]; do
     --full)   variant="full";  variant_set=1; shift ;;
     --force)  force=1; shift ;;
     --update) update=1; shift ;;
+    --frontend) frontend=1; shift ;;
     -h|--help)
       awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       exit 0
@@ -80,7 +92,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$target" ]; then
-  echo "usage: ./install.sh [--light] [--force | --update] <target-repo>" >&2
+  echo "usage: ./install.sh [--light] [--frontend] [--force | --update] <target-repo>" >&2
   exit 2
 fi
 
@@ -153,6 +165,7 @@ if [ "$update" -eq 1 ]; then
     variant=$(awk '$1 == "variant" { print $2 }' "$VERSION_FILE")
     [ -n "$variant" ] || variant="full"
   fi
+  grep -q '^profile frontend$' "$VERSION_FILE" && frontend=1
   if ! git -C "$SCAFFOLD" cat-file -e "$old_commit^{commit}" 2>/dev/null; then
     echo "note: this scaffold checkout does not hold the installed commit $old_commit."
     echo "      Every file that differs is treated as customised and kept."
@@ -304,10 +317,32 @@ else
   copy_file "$SRC/.worktreeinclude" "$TARGET/.worktreeinclude"
 fi
 
+# --- The frontend profile -------------------------------------------------------
+# A project with a UI gets the Impeccable rules and the plugin settings. The
+# rule file is project content once installed, so --update treats it like the
+# agents and skills: it refreshes an unchanged copy and keeps a customised one.
+if [ "$frontend" -eq 1 ]; then
+  rules_src="$SRC/profiles/frontend/rules/frontend-design.md"
+  rules_dest="$TARGET/.claude/rules/frontend-design.md"
+  if [ "$update" -eq 1 ]; then
+    update_file "$rules_src" "$rules_dest" "profiles/frontend/rules/frontend-design.md"
+    old_overlay=""
+    if [ -n "$old_commit" ]; then
+      old_overlay="$SRC/.installed-frontend-settings.json"
+      git -C "$SCAFFOLD" show "$old_commit:profiles/frontend/settings.json" > "$old_overlay" 2>/dev/null || : > "$old_overlay"
+    fi
+    merge_settings "$SRC/profiles/frontend/settings.json" "$TARGET/.claude/settings.json" "$old_overlay"
+  else
+    copy_file "$rules_src" "$rules_dest"
+    merge_settings "$SRC/profiles/frontend/settings.json" "$TARGET/.claude/settings.json"
+  fi
+fi
+
 # The version record is what makes a later --update possible.
 mkdir -p "$TARGET/.claude"
 printf '# Written by claude-scaffold install.sh. install.sh --update reads it.\ncommit %s\nvariant %s\n' \
   "$new_commit" "$variant" > "$VERSION_FILE"
+[ "$frontend" -eq 1 ] && printf 'profile frontend\n' >> "$VERSION_FILE"
 
 # The hooks and scripts must stay executable through the copy.
 find "$TARGET/.claude/hooks" "$TARGET/.claude/scripts" -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
@@ -365,6 +400,13 @@ for pair in "/.worktrees/ .worktrees/probe" \
   fi
 done
 
+# The frontend profile ignores only Impeccable's per-machine file. Its shared
+# config must stay tracked, so the entry never covers all of .impeccable/.
+if [ "$frontend" -eq 1 ] && ! git -C "$TARGET" check-ignore -q .impeccable/config.local.json; then
+  printf '%s\n' "/.impeccable/config.local.json" >> "$GITIGNORE"
+  echo "  edit  .gitignore (added /.impeccable/config.local.json for the frontend profile)"
+fi
+
 # --- Report ------------------------------------------------------------------
 echo
 if [ "$update" -eq 1 ]; then
@@ -405,9 +447,24 @@ Next:
      TEMPLATE USAGE comment block from each. An unfilled placeholder is worse
      than a missing section: it teaches the agent to guess.
   2. Run the check:  .claude/scripts/check-claude-md.sh
-     It also confirms that settings.json registers both hooks.
-  3. Commit the result. CLAUDE.md and .claude/ are shared, tracked files.
+     It also confirms that settings.json registers every hook.
+  3. Fill in .claude/scripts/check.sh with the full test, lint, and typecheck
+     commands, and .claude/scripts/format.sh with the formatter. Delete each
+     file's marker line.
+  4. Commit the result. CLAUDE.md and .claude/ are shared, tracked files.
 NEXT
+if [ "$frontend" -eq 1 ]; then
+  cat <<FRONT
+
+Frontend profile:
+
+  - Each person installs the Impeccable plugin once per clone. settings.json
+    enables it, but enabling does not install it:
+      claude plugin install impeccable@impeccable --scope project
+  - Then run /impeccable init in Claude Code. It writes PRODUCT.md and
+    DESIGN.md. Commit both.
+FRONT
+fi
 
 if [ "$skipped" -gt 0 ]; then
   echo

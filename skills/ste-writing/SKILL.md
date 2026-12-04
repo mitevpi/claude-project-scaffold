@@ -106,7 +106,7 @@ Second, the rules do not make a statement true. A checker can confirm that a sen
 
 ## A worked rewrite
 
-Before, 41 words, passive, buried condition:
+Before, 40 words, passive, buried condition:
 
 > It should be noted that the caching layer, which is being introduced in this change, will potentially cause stale reads to be returned to clients in the event that the invalidation hook has not been correctly registered by the caller.
 
@@ -114,4 +114,4 @@ After:
 
 > This change adds a caching layer. The caller must register the invalidation hook. An unregistered hook causes stale reads.
 
-Three sentences. Active voice. 21 words. The actor and the condition are both visible.
+Three sentences. Active voice. 19 words. The actor and the condition are both visible.

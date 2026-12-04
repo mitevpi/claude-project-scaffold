@@ -3,7 +3,8 @@
 A starting configuration for a repository worked on with [Claude Code](https://claude.com/claude-code)
 and the [`superpowers`](https://github.com/obra/superpowers) plugin. It gives a project
 an operating manual that an agent reads first, four subagent definitions, two skills, a
-permission ruleset, and hooks that limit what a subagent can do to git.
+permission ruleset with the Bash sandbox turned on, hooks that limit what a subagent can
+do to git and format each edited file, and an optional frontend profile for Impeccable.
 
 The point is not to make an agent faster. The point is to make its output reviewable, and
 to keep one bad command from reaching the whole repository. Parallel work gets faster the
@@ -19,6 +20,7 @@ costs less to review, not less to trust.
 - [Quick start](#quick-start)
 - [FULL or light](#full-or-light)
 - [How it works with Superpowers](#how-it-works-with-superpowers)
+- [The frontend profile](#the-frontend-profile)
 - [What it is good for](#what-it-is-good-for)
 - [Risks and limitations](#risks-and-limitations)
 - [Verifying the install](#verifying-the-install)
@@ -39,11 +41,11 @@ This scaffold fills that gap with four kinds of artefact.
 | --- | --- |
 | `CLAUDE.md` template | The internal operating manual: commands, architecture, invariants, git model, working agreements. |
 | `README.md` template | The public document, kept deliberately separate from the manual. |
-| `.claude/settings.json` | Permission rules. Some commands are denied. Some ask first. |
+| `.claude/settings.json` | Permission rules, the Bash sandbox, and the hook registrations. |
 | `.claude/hooks/`, `.claude/agents/`, `.claude/skills/` | Mechanical and configured limits on what an agent and its subagents can do. |
 
-The templates carry `{{PLACEHOLDER}}` markers and a check script that fails while any
-placeholder remains. This is deliberate. An unfilled placeholder is worse than a missing
+The templates carry placeholder markers in double braces, and a check script fails while
+any placeholder remains. This is deliberate. An unfilled placeholder is worse than a missing
 section, because it teaches the agent to guess in the one file it trusts most.
 
 ## What it is not
@@ -67,6 +69,9 @@ install.sh                    copies the payload into a target repository
 self-test.sh                  this repository's own test suite
 dev/                          scaffold-only tooling, never installed: the settings
                               merge, and the light-manual build and its fragments
+CLAUDE.md, .claude/           this repository's own manual and controls: .claude/
+                              points at the payload below, so the scaffold runs
+                              what it ships
 settings.json              -> <target>/.claude/settings.json
 agents/
   researcher.md               read-only. No shell. For exploration and fact-finding.
@@ -78,10 +83,13 @@ hooks/
   session-start-git-context.sh  shows each new session the work already in its checkout,
                               and every file that two worktrees change
   wave-implementer-stop.sh    sends a wave implementer back to commit its work
+  format-on-edit.sh           runs format.sh on each file an edit changes
 scripts/
+  check.sh                    a stub for the project's full check: tests, lint, typecheck
+  format.sh                   a stub for the project's formatter
   check-claude-md.sh          verifies a filled-in install
-  land-branch.sh              lands a finished branch after a check, and refuses rather
-                              than lose work
+  land-branch.sh              lands a finished branch after the base's check.sh passes,
+                              and refuses rather than lose work
   review-package.sh           writes a commit range to a file for the shell-less reviewer
   wave-status.sh              shows every worktree's work and every file that two change
 skills/
@@ -90,6 +98,8 @@ skills/
 docs/
   index.md, architecture.md   stubs, plus the directories Superpowers writes into
 .worktreeinclude           -> <target>/.worktreeinclude: local config to copy into worktrees
+profiles/frontend/            installed only with --frontend: a rule file for
+                              .claude/rules/ and the Impeccable plugin settings
 ```
 
 Everything from `settings.json` down is the payload that `install.sh` copies into a target
@@ -104,12 +114,14 @@ the time" is not a control when the failure mode is a destroyed working tree.
 So the scaffold states every rule three times, at three different strengths, and it says
 which layer is doing the work.
 
-1. **Mechanical.** `settings.json` deny rules and settings, and the three hooks. These
-   run outside the model. `git reset --hard`, forced worktree removal, and `rm -rf` are
-   denied, and the git hook blocks the destructive git commands again in the forms a deny
-   rule cannot match, such as `git -C <path> reset --hard`. A pull request and a
-   dependency change ask first. A subagent cannot push, branch, merge, or rebase at all,
-   and it cannot spawn a subagent of its own.
+1. **Mechanical.** `settings.json` deny rules and settings, the Bash sandbox, and the four
+   hooks. These run outside the model. `git reset --hard`, forced worktree removal, and
+   `rm -rf` are denied, and the git hook blocks the destructive git commands again in the
+   forms a deny rule cannot match, such as `git -C <path> reset --hard`. A pull request
+   and a dependency change ask first. A subagent cannot push, branch, merge, or rebase at
+   all, and it cannot spawn a subagent of its own. The sandbox limits where a Bash
+   command writes and what it reaches on the network: it is the one control that reads
+   effects, not command text. A hook formats each edited file.
 2. **Configured.** The agent definitions in `agents/`. A `researcher` and a `reviewer`
    hold no write tools and no shell, so they cannot write a file even when told to. This
    is a property of the configuration, not of the agent's cooperation.
@@ -133,17 +145,21 @@ cd claude-scaffold
 
 Then, in the target repository:
 
-1. Fill every `{{PLACEHOLDER}}` in `CLAUDE.md` and `README.md`. Delete any section that
-   does not apply.
-2. Delete the `TEMPLATE USAGE` comment block from the top of each file.
-3. Run the check:
+1. Fill every placeholder in `CLAUDE.md` and `README.md`. Delete any section that does
+   not apply.
+2. Delete the usage comment block from the top of each file.
+3. Put the full test, lint, and typecheck commands in `.claude/scripts/check.sh`, and the
+   formatter in `.claude/scripts/format.sh`. Delete each file's marker line.
+4. Run the check:
 
 ```bash
 .claude/scripts/check-claude-md.sh
 ```
 
-4. Commit `CLAUDE.md`, `README.md`, `.claude/`, and `docs/`. They are shared, tracked
+5. Commit `CLAUDE.md`, `README.md`, `.claude/`, and `docs/`. They are shared, tracked
    configuration, not local preference.
+
+For a project with a UI, add `--frontend`. See [The frontend profile](#the-frontend-profile).
 
 The target must be a git repository with no uncommitted changes. The installer refuses
 anything else, so that the install is always one diff that you can review with
@@ -218,11 +234,14 @@ stale. Edit the FULL template or the fragments, never the light file itself.
 | Use it when | `main` is protected, other people share the repo, or releases cut from another branch. | You are solo, and you own `main`. |
 | Install | `./install.sh <target>` | `./install.sh --light <target>` |
 
-Both land at about 250 lines once filled in. That file is read in full in every session,
-so every line costs context in every turn. The check script warns above 260 lines. Move a
-topic into `docs/` or into a skill when it outgrows a short section, and leave a one-line
-link behind. The manual restates a Superpowers skill only where it overrides it; the
-plugin's own skills carry the rest.
+Both templates are under 180 lines without their usage block, so a filled-in manual
+stays under the 200 lines that the Claude Code docs recommend. That file is read in full
+in every session, and a longer one costs context and adherence. The check script warns
+above 200 lines. Move a topic into `docs/` or a skill when it outgrows a short section,
+and put guidance that applies to some files only in `.claude/rules/` with a `paths:`
+list. The manual restates a Superpowers skill only where it overrides it, and keeps the
+detail of parallel work in the `parallel-agent-safety` skill, which loads only for a wave.
+It records no count that goes stale, such as the number of tests.
 
 Sections refer to each other by name, never by number, so you can delete a section that
 does not apply, such as the Superpowers workflow, without breaking a reference. The
@@ -233,13 +252,13 @@ self-test fails on any numbered reference.
 The `superpowers` plugin supplies the process: brainstorm, write a spec, write a plan,
 execute it task by task with a fresh subagent, review each task, review the branch. This
 scaffold is built to sit under that process rather than beside it. The alignment below was
-checked against **Superpowers 6.4.1**.
+checked against **Superpowers 7.0.2**.
 
 ### What the scaffold adopts unchanged
 
-- **The classification vocabulary.** `spike`, `bounded`, and `architectural`, from
-  `superpowers:brainstorming`. `CLAUDE.md` uses those words instead of inventing a
-  parallel triage rule.
+- **Brainstorming sizes the process.** Since 7.0, brainstorming matches the process to
+  the work itself and has no named classes. An earlier manual named `bounded` and
+  `architectural` classes, which 7.0 dropped. The manual now names none.
 - **The approval gate on every path.** Including a one-line change. What scales with the
   size of a task is the artefact, never the gate. A typo fix earns a one-sentence design
   and a yes. It does not earn a spec file, and it does not earn silence.
@@ -252,8 +271,9 @@ checked against **Superpowers 6.4.1**.
   create its worktree. Fall back to project-local `.worktrees/`, which `.gitignore`
   covers. The earlier version of this scaffold used a sibling `../worktrees/` directory,
   which the plugin does not look for.
-- **Test-driven development, with no project exemption.** Write the test, watch it fail,
-  then make it pass.
+- **Test-driven development for every change that ships.** Write the test, watch it
+  fail, then make it pass. A spike that the owner approves gets no tests, as
+  brainstorming says, and never ships.
 - **The three-option menu at the end of a branch.** `finishing-a-development-branch`
   presents merge, pull request, or keep, and the choice belongs to the repo owner. The
   scaffold does not pre-answer it.
@@ -338,6 +358,17 @@ the `parallel-agent-safety` skill offers the owner a plan wave, with a short sum
 the gain, the cost, and the residual risk. It never starts one without a yes, and it does
 not ask when any risk of overlap remains.
 
+### Why the landing check is a committed file
+
+`land-branch.sh` runs before every landing with no prompt, because an allow rule covers
+it. An earlier version took `--check "<command>"` and passed it to a shell, so the allow
+rule let any command run with no prompt, past every deny rule, ask rule, and hook. It now
+takes no command. It runs `.claude/scripts/check.sh` as the base branch has it committed,
+in a private temporary copy. A branch cannot weaken the check that judges it, and an
+uncommitted edit does not count. It runs outside the sandbox through
+`sandbox.excludedCommands`, because its rebase and worktree steps write to `.git/worktrees`,
+which the sandbox keeps read-only.
+
 One template needs a bridge. The SDD task reviewer reads a review package file that the
 plugin's own script writes. The `requesting-code-review` reviewer instead runs `git diff`
 itself, which a shell-less `reviewer` cannot do. `scripts/review-package.sh` writes the
@@ -349,8 +380,49 @@ every such review.
 Claude Code ranks a personal skill in `~/.claude/skills/` above a project skill with the
 same name. If you keep your own copy of `parallel-agent-safety` or `ste-writing`, the
 project copy never runs on your machine, while your teammates run the project copy. The
-check script warns when a personal copy differs. Treat the scaffold as the source, and
-delete or re-sync the personal copy.
+check script warns when a personal copy differs, names where a symlinked copy lives, and
+notes an identical one, which still runs in place of the project copy. Keep one source.
+
+### Why it is not a plugin
+
+A plugin would namespace the skills, which ends the shadowing above. It would cost more
+than that. Committing `enabledPlugins` does not install a plugin: each person runs
+`claude plugin install` once per clone, and until then the read-only `reviewer` and
+`researcher` are missing. A plugin cannot ship permission rules, Claude Code ignores
+`hooks` and `permissionMode` in a plugin's agents, and the allow rules need fixed paths
+for the scripts. So the hooks, the settings, and `land-branch.sh` stay in the project,
+and `install.sh --update` stays too. A second channel for the remaining two skills and
+two agents would add an install step that can fail silently.
+
+## The frontend profile
+
+[Impeccable](https://impeccable.style) is a design skill for frontend work. For a project
+with a UI, `./install.sh --frontend <target>` adds three things, and combines with
+`--light`:
+
+- **`.claude/rules/frontend-design.md`.** It loads in every session, because the skill
+  order it sets governs planning. `superpowers:brainstorming` decides what to build and
+  why. `impeccable:impeccable` decides how it looks. `PRODUCT.md` and `DESIGN.md`, which
+  Impeccable writes, are the design sources of truth. A UI change is checked by looking
+  at it, with no request needed. Product copy follows the brand voice, not the ASD-STE100
+  rules.
+- **Plugin settings in `.claude/settings.json`.** They enable `impeccable@impeccable` and
+  declare its marketplace, so every teammate runs one version. They turn the
+  `frontend-design` plugin off, because two design skills give two answers. Each person
+  still runs `claude plugin install impeccable@impeccable --scope project` once.
+- **A `.gitignore` entry for `.impeccable/config.local.json` only.** Impeccable's shared
+  config must stay tracked. Its runtime directories ignore themselves.
+
+The plugin ships its own detector hooks, so nothing needs `impeccable hooks on`. That
+command writes Claude Code settings from a binary, past the ask rules that guard them, so
+the rule file tells the agent not to run it. The check script warns when `PRODUCT.md` or
+`DESIGN.md` is missing, when a personal copy of Impeccable sits beside the plugin, and when
+the plugin settings are gone. It fails when `.gitignore` hides all of `.impeccable/`.
+`install.sh --update` keeps the profile, because `.claude/scaffold-version` records it.
+
+The profile does not copy Impeccable into the project. Impeccable is versioned upstream
+and downloads its engine on first run. A copy would drift from upstream, as two copies
+of any skill do.
 
 ## What it is good for
 
@@ -373,9 +445,18 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
 
 - **The permission rules are not a sandbox.** They pattern-match command strings. A
   command can be spelled another way, moved into a script, or run through an interpreter.
-  Treat them as a guard against a slip, never as containment. Run genuinely untrusted work
-  in a sandbox or a container. Claude Code's own `sandbox` setting limits where Bash may
-  write, and is worth turning on per project.
+  Treat them as a guard against a slip, never as containment. The scaffold turns on
+  Claude Code's Bash sandbox, which limits writes to the project and the temp directory,
+  sends network access through a proxy that asks for each new domain, and denies Bash
+  writes to `.claude` settings, hooks, agents, and skills. Hooks run outside it. Run
+  genuinely untrusted work in a container.
+- **The sandbox has a cost.** It keeps `.git/worktrees` and `.git/config` read-only, so
+  `git worktree add` or `remove` outside `land-branch.sh` fails, and Claude asks to retry
+  it outside the sandbox. `git branch -d` warns that it cannot update `.git/config`, and
+  still deletes the branch. Superpowers' fallback `git worktree add` needs that retry; a
+  `wave-implementer` does not, because Claude Code creates its worktree. Set
+  `sandbox.enabled` to `false` in a project where the sandbox gets in the way, and the
+  check script warns.
 - **The `Read` deny rules are a file-tool guard, not a secret store.** They keep `.env`
   and its variants, SSH and TLS keys, and token files such as `.npmrc` and `.netrc` out of
   a `Read` call at any depth. Claude Code applies them to Grep and Glob on a best-effort
@@ -399,8 +480,8 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
   and it wins over every allow rule in every settings file, so "Yes, and don't ask
   again" never removes it. The scaffold asks before a pull request, a dependency
   change, Docker, Terraform, kubectl, and an edit of its own controls. It does not ask
-  before a reversible git command, a push, or a landing. For a FULL project, add deny
-  rules for the release branch (the template's usage block lists them).
+  before a reversible git command, a push, a landing, or `check.sh`. For a FULL project,
+  add deny rules for the release branch (the template's usage block lists them).
 - **Auto mode reads its trust boundary from user settings only.** The classifier ignores
   `autoMode` in a project's `.claude/settings.json`. Name your source-control account in
   `autoMode.environment` in `~/.claude/settings.json`, and keep `"$defaults"` in the
@@ -408,8 +489,10 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
   other repository look external.
 - **An agent could try to rewrite its own controls.** `settings.json` asks before any
   edit to the settings, the hooks, the scripts, or the agent definitions, and the hook
-  blocks a subagent's shell writes to them, such as a redirection or `sed -i`. The main
-  session can still write them through Bash. Read every diff that touches `.claude/`.
+  blocks a subagent's shell writes to them, such as a redirection or `sed -i`. The
+  sandbox denies Bash writes to the settings, hooks, agents, and skills, but not to
+  `.claude/scripts/`. `land-branch.sh` reads `check.sh` from the base's committed tree, so
+  an uncommitted edit there changes nothing. Read every diff that touches `.claude/`.
 - **Two top-level sessions in one checkout are the largest risk.** The desktop app's
   parallel sessions, a second terminal, and `claude -p` are each a main session, so the
   git hook lets each of them commit, stash, and switch branches. They share one index and one working tree. The manual
@@ -418,7 +501,8 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
   locks. Start each parallel session in its own worktree.
 - **Worktree isolation reads commands, not their effects.** Claude Code blocks an edit, a
   command, or a git redirect that an isolated agent aims at the main checkout. It does not
-  see a `cp` or a shell redirect that writes there. The `sandbox` setting closes that gap.
+  see a `cp` or a shell redirect that writes there. The sandbox narrows that gap, but the
+  main checkout lies inside the project, where the sandbox allows writes.
 - **Agent teams share one working directory.** Their teammates get no worktree, so the
   manual keeps them away from write work. With teams turned on, a named Agent call starts
   a teammate unless it passes isolation itself. The `wave-implementer` always does.
@@ -439,8 +523,9 @@ Stated plainly, because a scaffold that oversells its guarantees is worse than n
 - **The line budget is a real constraint.** The manual is re-read every session. Anything
   you add is paid for in every turn, for the life of the repository.
 - **The alignment can drift.** Everything in the Superpowers section above was verified
-  against version 6.4.1. A plugin release can move a default path or change a skill's
-  process. See the next section.
+  against version 7.0.2. A plugin release can move a default path or change a skill's
+  process. The check script warns when the installed version differs. See the next
+  section.
 - **The writing rules are opinionated.** The ASD-STE100 rules make output terse and
   literal. Some people read that as curt. Delete the Style section's first rule and the `ste-writing` skill if
   you do not want it; nothing else depends on them.
@@ -460,7 +545,8 @@ It checks that every shell script parses and that `settings.json` holds the rule
 must. It runs the git hook against a matrix of commands, including each of the hiding
 places listed above. It lands branches in scratch repositories and proves that each
 refusal loses nothing. It installs into a new and an existing project, reinstalls, and
-updates, each end to end, and it runs the check script against every result.
+updates, each end to end, and it runs the check script against every result. It checks
+that this repository runs its own payload, and runs the check script on it.
 
 In a target repository, run the check script instead:
 
@@ -473,24 +559,31 @@ It verifies:
 - No placeholder or usage block remains in `CLAUDE.md` or `README.md`. A `{{ spaced }}`
   expression, as Jinja and Go templates write it, is not a placeholder. The `docs/` stubs
   get a warning, not a failure.
-- The hooks, the settings, and `land-branch.sh` exist, and so does every other companion
-  file the manual still names. Delete a skill and its mentions together.
-- The attribution setting and the subagent spawn limit are still in force.
+- The hooks, the settings, `land-branch.sh`, and `check.sh` exist, and so does every
+  other companion file the manual still names. Delete a skill and its mentions together.
+- `check.sh` is filled in. A `format.sh` that is still the stub gets a warning.
+- The attribution setting, the subagent spawn limit, and the sandbox are still in force.
 - `settings.json` registers every hook, holds the required deny rules, and asks before an
   edit to the files that enforce them. It warns when `worktree.baseRef` is not `"head"`,
-  and when no allow rule covers the full test command: a background agent waits at every
-  permission prompt.
+  and when no allow rule covers `check.sh` or the focused test command: a background
+  agent waits at every permission prompt. It warns when `format-on-edit.sh` is not
+  registered.
 - The registered hook command actually runs and blocks.
 - `.gitignore` covers the agent workspaces: `.worktrees/`, `worktrees/`,
   `.claude/worktrees/`, and `.superpowers/`.
 - No personal skill shadows a project skill.
 - The manual is inside its line budget.
+- The installed Superpowers matches the version the scaffold was checked against, and
+  still holds the paths and behaviour listed under
+  [Keeping up with plugin changes](#keeping-up-with-plugin-changes).
+- In a frontend project, the checks listed under [The frontend profile](#the-frontend-profile).
 
 ## Keeping up with plugin changes
 
-The alignment above is pinned to a version, not to a promise. When you update the
-`superpowers` plugin, five things are worth re-checking, because they are what the
-scaffold depends on:
+The alignment above is pinned to a version, not to a promise. `check-claude-md.sh` reads
+the installed plugin, warns when its version differs from 7.0.2, and checks points 1, 2,
+3, and 5 below by searching the plugin's skills. When you update the `superpowers`
+plugin, re-check all five, because they are what the scaffold depends on:
 
 1. **The document paths** in `superpowers:brainstorming` and `superpowers:writing-plans`.
 2. **The worktree directory** that `superpowers:using-git-worktrees` looks for.
@@ -503,8 +596,8 @@ scaffold depends on:
    current worktree, so removing that worktree deletes it. `land-branch.sh` warns when it
    removes one.
 
-A Claude Code update can move three things the wave tooling depends on. They were
-observed on Claude Code 2.1.296:
+A Claude Code update can move four things the wave tooling depends on. They were
+observed on Claude Code 2.1.336:
 
 1. **A subagent worktree's path and branch:** `.claude/worktrees/agent-<id>` on
    `worktree-agent-<id>`. `land-branch.sh` removes worktrees that match the path.
@@ -512,6 +605,8 @@ observed on Claude Code 2.1.296:
    `wave-implementer-stop.sh` reads it.
 3. **What `worktree.baseRef: "head"` and `.worktreeinclude` reach:** subagent worktrees
    as well as `--worktree` sessions.
+4. **What the sandbox keeps read-only:** `.git/worktrees` and `.git/config`. The
+   `excludedCommands` entry for `land-branch.sh` depends on it.
 
 Each one is a line or two in a skill file. The plugin installs under
 `~/.claude/plugins/cache/`, so `grep` finds them quickly. Install the plugin from one
@@ -520,8 +615,10 @@ marketplace only. Two installs, such as `claude-plugins-official` and
 
 ## Contributing
 
-Read `CLAUDE-template.md` first. It is the manual this repository would install into
-itself, and it describes the working agreements a change here is judged against.
+Read `CLAUDE.md` first. It is this repository's own manual: the light template, filled
+in. `.claude/` runs the payload through symlinks, so a broken hook fails here first. The
+sandbox denies Bash writes to `hooks/` and `skills/` here, because `.claude/hooks` and
+`.claude/skills` point at them: edit those files with the Edit tool.
 
 - Run `./self-test.sh` before you open a pull request. CI runs it on Ubuntu and macOS,
   because `/bin/sh` is dash on one and bash 3.2 on the other. Add a test case for any

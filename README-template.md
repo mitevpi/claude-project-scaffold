@@ -114,14 +114,12 @@ commands here.}}
 | Purpose | Command |
 | --- | --- |
 | Install deps | `{{...}}` |
-| Run the tests | `{{...}}` |
-| Lint and typecheck | `{{...}}` |
 | Build | `{{...}}` |
+| Tests, lint, and typecheck | `.claude/scripts/check.sh` |
 
 ### Testing
 
-{{The framework, where the tests live, and how to run one file. State the current
-test count if CLAUDE.md tracks it.}}
+{{The framework, where the tests live, and how to run one file.}}
 
 This project is test-driven. A change arrives with the test that proves it, and the
 test is written first. See `CLAUDE.md` for the full rule.

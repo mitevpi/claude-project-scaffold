@@ -160,6 +160,9 @@ setting() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(e
 [ "$(setting 'not any(r in d["permissions"]["ask"] for r in ["Bash(git push:*)", "Bash(git merge:*)", "Bash(git rebase:*)", "Bash(git checkout:*)", "Bash(git restore:*)", "Bash(git stash:*)", "Bash(git worktree remove:*)", "Bash(git worktree prune:*)", "Bash(rm -r:*)", "Bash(.claude/scripts/land-branch.sh:*)"])')" = "True" ] \
   && ok "settings.json does not ask before a reversible git command or a landing" \
   || bad "settings.json asks before a reversible git command or a landing"
+[ "$(setting '"Bash(.claude/scripts/check.sh)" in d["permissions"]["allow"]')" = "True" ] \
+  && ok "settings.json lets check.sh run with no prompt" \
+  || bad "settings.json does not allow check.sh"
 [ "$(setting '"Bash(.claude/scripts/land-branch.sh:*)" in d["permissions"]["allow"]')" = "True" ] \
   && ok "settings.json lets the main session land with no prompt" \
   || bad "settings.json does not allow land-branch.sh"
@@ -205,6 +208,12 @@ PY
 [ "$(setting '[(g.get("matcher"), h["command"]) for g in d["hooks"]["SubagentStop"] for h in g["hooks"] if "wave-implementer-stop.sh" in h["command"]][0][0]')" = "wave-implementer" ] \
   && ok "settings.json registers wave-implementer-stop.sh for wave-implementer" \
   || bad "settings.json does not register wave-implementer-stop.sh under SubagentStop for wave-implementer"
+[ "$(setting '[g.get("matcher") for g in d["hooks"]["PostToolUse"] for h in g["hooks"] if "format-on-edit.sh" in h["command"]][0]')" = "Edit|Write|MultiEdit" ] \
+  && ok "settings.json registers format-on-edit.sh after Edit, Write, and MultiEdit" \
+  || bad "settings.json does not register format-on-edit.sh under PostToolUse"
+[ "$(setting 'd["sandbox"]["enabled"]')" = "True" ] \
+  && ok "settings.json turns the Bash sandbox on" \
+  || bad "settings.json does not turn the Bash sandbox on"
 # An allow rule must never reach a command that a deny or ask rule guards.
 # Claude Code checks deny and ask first, but an overlap would still say that
 # the scaffold means to allow it.
@@ -536,7 +545,13 @@ if [ -x "$ROOT/install.sh" ]; then
     | while IFS= read -r -d '' f; do
         [ -e "$ROOT/$f" ] || continue
         mkdir -p "$SNAP/$(dirname "$f")"
-        cp -p "$ROOT/$f" "$SNAP/$f"
+        # The dogfood .claude/ holds symlinks into the payload. Copy each as
+        # a symlink: cp would follow one to a directory and refuse it.
+        if [ -L "$ROOT/$f" ]; then
+          ln -s "$(readlink "$ROOT/$f")" "$SNAP/$f"
+        else
+          cp -p "$ROOT/$f" "$SNAP/$f"
+        fi
       done
   git -C "$SNAP" init -q -b main
   git -C "$SNAP" add -A
@@ -601,6 +616,8 @@ for name in ("CLAUDE.md", "README.md"):
     text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", text, flags=re.S)
     text = re.sub(r"\{\{[^}]*\}\}", "placeholder", text)
     p.write_text(text)
+check = root / ".claude/scripts/check.sh"
+check.write_text("#!/bin/sh\nexit 0\n")
 PY
   if "$target/.claude/scripts/check-claude-md.sh" "$target" >/dev/null 2>&1; then
     ok "check-claude-md.sh passes on a filled install"
@@ -609,13 +626,43 @@ PY
     "$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1 | sed 's/^/          /'
   fi
 
+  # land-branch.sh needs a real check. The stub must fail the check script.
+  cp "$target/.claude/scripts/check.sh" "$tmp/check.sh.filled"
+  cp "$SNAP/scripts/check.sh" "$target/.claude/scripts/check.sh"
+  "$target/.claude/scripts/check-claude-md.sh" "$target" >/dev/null 2>&1 \
+    && bad "check-claude-md.sh passed with check.sh still the stub" \
+    || ok "check-claude-md.sh fails while check.sh is the stub"
+  cp "$tmp/check.sh.filled" "$target/.claude/scripts/check.sh"
+
+  # The Superpowers drift check reads the installed plugin. A different
+  # version, or a skill that no longer holds a path the manual depends on,
+  # warns. CLAUDE_CONFIG_DIR points the check at a fake install.
+  fake="$tmp/fake-config"
+  mkdir -p "$fake/plugins/sp/skills/brainstorming"
+  echo 'docs/superpowers/specs/' > "$fake/plugins/sp/skills/brainstorming/SKILL.md"
+  printf '{"plugins": {"superpowers@x": [{"version": "9.9.9", "installPath": "%s"}]}}\n' \
+    "$fake/plugins/sp" > "$fake/plugins/installed_plugins.json"
+  drift=$(CLAUDE_CONFIG_DIR="$fake" "$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)
+  case "$drift" in
+    *"warn  Superpowers 9.9.9 is installed"*) ok "check-claude-md.sh warns when the installed Superpowers version differs" ;;
+    *) bad "check-claude-md.sh did not warn about a different Superpowers version" ;;
+  esac
+  case "$drift" in
+    *"ok    Superpowers still holds the spec path"*"warn  Superpowers no longer holds the plan path"*)
+      ok "check-claude-md.sh warns when Superpowers drops a path the manual depends on" ;;
+    *) bad "check-claude-md.sh did not check the Superpowers anchors" ;;
+  esac
+  CLAUDE_CONFIG_DIR="$tmp/no-such-config" "$target/.claude/scripts/check-claude-md.sh" "$target" >/dev/null 2>&1 \
+    && ok "check-claude-md.sh passes when Superpowers is not installed" \
+    || bad "check-claude-md.sh failed when Superpowers is not installed"
+
   # A background agent waits at every permission prompt, so the check warns
-  # when no allow rule covers the full test command, and is quiet once one does.
+  # when no allow rule covers the focused test command, and is quiet once one does.
   cp "$target/CLAUDE.md" "$tmp/manual.saved"
   cp "$target/.claude/settings.json" "$tmp/settings.saved"
-  sed -i.bak 's/^| Test (full suite) | .*/| Test (full suite) | `npm test` |/' "$target/CLAUDE.md" && rm -f "$target/CLAUDE.md.bak"
+  sed -i.bak 's/^| Test (single file) | .*/| Test (single file) | `npm test` |/' "$target/CLAUDE.md" && rm -f "$target/CLAUDE.md.bak"
   case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
-    *"no allow rule covers the full test command 'npm test'"*) ok "check-claude-md.sh warns when no allow rule covers the test command" ;;
+    *"no allow rule covers the focused test command 'npm test'"*) ok "check-claude-md.sh warns when no allow rule covers the test command" ;;
     *) bad "check-claude-md.sh did not warn about the missing allow rule for the test command" ;;
   esac
   python3 - "$target/.claude/settings.json" <<'PY2'
@@ -625,7 +672,7 @@ d["permissions"]["allow"].append("Bash(npm test:*)")
 json.dump(d, open(sys.argv[1], "w"), indent=2)
 PY2
   case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
-    *"an allow rule covers the full test command"*) ok "check-claude-md.sh accepts an allow rule for the test command" ;;
+    *"an allow rule covers the focused test command"*) ok "check-claude-md.sh accepts an allow rule for the test command" ;;
     *) bad "check-claude-md.sh did not see the allow rule for the test command" ;;
   esac
   cp "$tmp/manual.saved" "$target/CLAUDE.md"
@@ -764,6 +811,16 @@ h["command"] = h["command"].replace(".claude/hooks/", ".claude/hook/")'
     *shadows*) bad "check-claude-md.sh warned about an identical personal skill" ;;
     *) ok "check-claude-md.sh accepts an identical personal skill" ;;
   esac
+  # A personal skill is often a symlink into a skills repository. The warning
+  # names that home, so the owner knows which copy to keep.
+  rm -rf "$fake_home/.claude/skills/ste-writing"
+  mkdir -p "$tmp/skills-repo/ste-writing"
+  echo "a copy in another repository" > "$tmp/skills-repo/ste-writing/SKILL.md"
+  ln -s "$tmp/skills-repo/ste-writing" "$fake_home/.claude/skills/ste-writing"
+  case "$(HOME="$fake_home" "$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
+    *warn*"ste-writing -> "*skills-repo/ste-writing*shadows*) ok "check-claude-md.sh names where a symlinked personal skill lives" ;;
+    *) bad "check-claude-md.sh did not name the home of a symlinked personal skill" ;;
+  esac
   echo
 
   # --- An existing project --------------------------------------------------
@@ -877,10 +934,60 @@ for name in ("CLAUDE.md", "README.md"):
     p = root / name
     text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", p.read_text(), flags=re.S)
     p.write_text(re.sub(r"\{\{[^}]*\}\}", "placeholder", text))
+(root / ".claude/scripts/check.sh").write_text("#!/bin/sh\nexit 0\n")
 PY
   "$lt/.claude/scripts/check-claude-md.sh" "$lt" >/dev/null 2>&1 \
     && ok "check-claude-md.sh passes on a filled light install" \
     || bad "check-claude-md.sh failed on a filled light install"
+
+  # --frontend adds the Impeccable profile: the rule file, the plugin settings,
+  # and an ignore entry for the per-machine config only. It combines with
+  # --light, and the record makes --update keep it.
+  fe="$tmp/frontend-target"
+  mkdir -p "$fe"; git -C "$fe" init -q -b main
+  "$SNAP/install.sh" --light --frontend "$fe" >/dev/null 2>&1
+  [ -f "$fe/.claude/rules/frontend-design.md" ] && grep -q '^profile frontend$' "$fe/.claude/scaffold-version" \
+    && grep -q '^LIGHT variant' "$fe/CLAUDE.md" \
+    && ok "install.sh --light --frontend installs the rule file and records the profile" \
+    || bad "install.sh --frontend did not install or record the profile"
+  [ "$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); p = d["enabledPlugins"]; print(p["impeccable@impeccable"], p["frontend-design@claude-plugins-official"], d["extraKnownMarketplaces"]["impeccable"]["source"]["repo"], "block-subagent-git.sh" in json.dumps(d["hooks"]))' "$fe/.claude/settings.json" 2>/dev/null)" = "True False pbakaus/impeccable True" ] \
+    && ok "install.sh --frontend enables Impeccable, turns frontend-design off, and keeps the base hooks" \
+    || bad "install.sh --frontend did not merge the plugin settings"
+  git -C "$fe" check-ignore -q .impeccable/config.local.json && ! git -C "$fe" check-ignore -q .impeccable/config.json \
+    && ok "install.sh --frontend ignores .impeccable/config.local.json and keeps the shared config tracked" \
+    || bad "install.sh --frontend ignores the wrong .impeccable/ paths"
+  python3 - "$fe" <<'PY'
+import re, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+for name in ("CLAUDE.md", "README.md"):
+    p = root / name
+    text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", p.read_text(), flags=re.S)
+    p.write_text(re.sub(r"\{\{[^}]*\}\}", "placeholder", text))
+(root / ".claude/scripts/check.sh").write_text("#!/bin/sh\nexit 0\n")
+PY
+  fe_out=$(HOME="$tmp/no-home" "$fe/.claude/scripts/check-claude-md.sh" "$fe" 2>&1); fe_code=$?
+  [ "$fe_code" -eq 0 ] \
+    && ok "check-claude-md.sh passes on a filled frontend install" \
+    || { bad "check-claude-md.sh failed on a filled frontend install"; printf '%s\n' "$fe_out" | grep FAIL | sed 's/^/          /'; }
+  case "$fe_out" in
+    *"warn  PRODUCT.md is missing"*"warn  DESIGN.md is missing"*) ok "check-claude-md.sh asks for PRODUCT.md and DESIGN.md in a frontend project" ;;
+    *) bad "check-claude-md.sh did not ask for PRODUCT.md and DESIGN.md" ;;
+  esac
+  mkdir -p "$tmp/imp-home/.claude/skills/impeccable"; echo personal > "$tmp/imp-home/.claude/skills/impeccable/SKILL.md"
+  case "$(HOME="$tmp/imp-home" "$fe/.claude/scripts/check-claude-md.sh" "$fe" 2>&1)" in
+    *"warn  a personal copy of Impeccable"*) ok "check-claude-md.sh warns about a personal Impeccable copy beside the plugin" ;;
+    *) bad "check-claude-md.sh missed a personal Impeccable copy" ;;
+  esac
+  echo '.impeccable/' >> "$fe/.gitignore"
+  HOME="$tmp/no-home" "$fe/.claude/scripts/check-claude-md.sh" "$fe" >/dev/null 2>&1 \
+    && bad "check-claude-md.sh accepted a .gitignore that hides all of .impeccable/" \
+    || ok "check-claude-md.sh fails when .gitignore hides all of .impeccable/"
+  sed -i.bak '$d' "$fe/.gitignore" && rm -f "$fe/.gitignore.bak"
+  git -C "$fe" add -A && git -C "$fe" -c user.name=t -c user.email=t@t commit -qm install
+  "$SNAP/install.sh" --update "$fe" >/dev/null 2>&1
+  grep -q '^profile frontend$' "$fe/.claude/scaffold-version" && grep -q '^variant light$' "$fe/.claude/scaffold-version" \
+    && ok "install.sh --update keeps the recorded variant and frontend profile" \
+    || bad "install.sh --update lost the frontend profile"
 
   # --force overwrites, and git can undo it, because the tree was clean.
   ft="$tmp/force-target"
@@ -1083,7 +1190,10 @@ new_repo() {
   git -C "$1" init -q -b main
   printf '.worktrees/\n.superpowers/\n' > "$1/.gitignore"
   echo one > "$1/shared.txt"
-  git -C "$1" add .gitignore shared.txt
+  mkdir -p "$1/.claude/scripts"
+  printf '#!/bin/sh\nexit 0\n' > "$1/.claude/scripts/check.sh"
+  chmod +x "$1/.claude/scripts/check.sh"
+  git -C "$1" add .gitignore shared.txt .claude/scripts/check.sh
   git -C "$1" -c user.name=t -c user.email=t@t commit -qm init
   git -C "$1" switch -qc dev
 }
@@ -1243,46 +1353,113 @@ else
   bad "land: a branch rebased with --rebase-only did not land"
 fi
 
-# L11: --check runs in the rebased branch's worktree. A passing check lands.
+# set_check DIR TEXT: commit TEXT as the check.sh on the branch checked out in DIR.
+set_check() {
+  printf '#!/bin/sh\n%s\n' "$2" > "$1/.claude/scripts/check.sh"
+  git -C "$1" add .claude/scripts/check.sh
+  git -C "$1" -c user.name=t -c user.email=t@t commit -qm check
+}
+
+# L11: the base's check.sh runs in the rebased branch's worktree. A passing
+# check lands.
 r="$land_tmp/l11"; new_repo "$r"
+set_check "$r" 'test -f a.txt && test -f b.txt'
 git -C "$r" worktree add -q .worktrees/t11 -b t11 dev
 commit_in "$r/.worktrees/t11" a.txt a
 commit_in "$r" b.txt b
-if "$LAND" --check 'test -f a.txt && test -f b.txt' t11 dev -C "$r" >/dev/null 2>&1 \
+if "$LAND" t11 dev -C "$r" >/dev/null 2>&1 \
    && git -C "$r" cat-file -e dev:a.txt 2>/dev/null && [ -z "$(sha "$r" t11)" ]; then
-  ok "land: a passing --check on the rebased branch lands it"
+  ok "land: a passing check on the rebased branch lands it"
 else
-  bad "land: a passing --check did not land the branch"
+  bad "land: a passing check did not land the branch"
 fi
 
 # L12: a failing check stops the landing. The base does not move, and the
 # branch keeps its commits and its worktree.
 r="$land_tmp/l12"; new_repo "$r"
+set_check "$r" 'exit 3'
 git -C "$r" worktree add -q .worktrees/t12 -b t12 dev
 commit_in "$r/.worktrees/t12" a.txt a
 base_before=$(sha "$r" dev)
-"$LAND" --check 'exit 3' t12 dev -C "$r" >/dev/null 2>&1; code=$?
+"$LAND" t12 dev -C "$r" >/dev/null 2>&1; code=$?
 if [ "$code" -eq 1 ] && [ "$(sha "$r" dev)" = "$base_before" ] \
    && [ -d "$r/.worktrees/t12" ] && git -C "$r" cat-file -e t12:a.txt 2>/dev/null; then
-  ok "land: a failing --check refuses, and the base and the branch stay"
+  ok "land: a failing check refuses, and the base and the branch stay"
 else
-  bad "land: a failing --check did not stop the landing [exit $code]"
+  bad "land: a failing check did not stop the landing [exit $code]"
 fi
 
 # L13: a branch checked out nowhere is checked in a temporary worktree, and
-# --rebase-only with --check stops after the check.
+# --rebase-only stops after the check.
 r="$land_tmp/l13"; new_repo "$r"
+set_check "$r" 'test -f a.txt'
 git -C "$r" branch t13 dev
 git -C "$r" worktree add -q "$land_tmp/l13-scratch" t13
 commit_in "$land_tmp/l13-scratch" a.txt a
 git -C "$r" worktree remove "$land_tmp/l13-scratch"
 base_before=$(sha "$r" dev)
-if "$LAND" --rebase-only --check 'test -f a.txt' t13 dev -C "$r" >/dev/null 2>&1 \
+if "$LAND" --rebase-only t13 dev -C "$r" >/dev/null 2>&1 \
    && [ "$(sha "$r" dev)" = "$base_before" ] \
    && [ "$(git -C "$r" worktree list | wc -l | tr -d ' ')" = "1" ]; then
-  ok "land: --check runs a branch with no worktree in a temporary one, and cleans it up"
+  ok "land: the check runs a branch with no worktree in a temporary one, and cleans it up"
 else
-  bad "land: --check on a branch with no worktree misbehaved"
+  bad "land: the check on a branch with no worktree misbehaved"
+fi
+
+# L16: the check comes from the base, never from the branch. A branch that
+# rewrites check.sh to pass is still judged by the base's failing check.
+r="$land_tmp/l16"; new_repo "$r"
+set_check "$r" 'exit 4'
+git -C "$r" worktree add -q .worktrees/t16 -b t16 dev
+set_check "$r/.worktrees/t16" 'exit 0'
+base_before=$(sha "$r" dev)
+"$LAND" t16 dev -C "$r" >/dev/null 2>&1; code=$?
+if [ "$code" -eq 1 ] && [ "$(sha "$r" dev)" = "$base_before" ]; then
+  ok "land: a branch cannot weaken the check that judges it"
+else
+  bad "land: the branch's own check.sh decided the landing [exit $code]"
+fi
+
+# L17: an uncommitted edit to check.sh in the base's checkout does not count.
+r="$land_tmp/l17"; new_repo "$r"
+set_check "$r" 'exit 5'
+git -C "$r" worktree add -q .worktrees/t17 -b t17 dev
+commit_in "$r/.worktrees/t17" a.txt a
+printf '#!/bin/sh\nexit 0\n' > "$r/.claude/scripts/check.sh"
+"$LAND" t17 dev -C "$r" >/dev/null 2>&1; code=$?
+git -C "$r" restore .claude/scripts/check.sh
+if [ "$code" -eq 1 ] && [ -n "$(sha "$r" t17)" ]; then
+  ok "land: only the committed check.sh counts"
+else
+  bad "land: an uncommitted check.sh decided the landing [exit $code]"
+fi
+
+# L18: the script takes no command to run. --check <cmd> ran its argument
+# under an allow rule, so it is refused before anything happens.
+r="$land_tmp/l18"; new_repo "$r"
+git -C "$r" branch t18 dev
+"$LAND" --check "touch $land_tmp/l18-ran" t18 dev -C "$r" >/dev/null 2>&1; code=$?
+if [ "$code" -eq 2 ] && [ ! -e "$land_tmp/l18-ran" ]; then
+  ok "land: --check <cmd> is refused and runs nothing"
+else
+  bad "land: --check <cmd> was not refused [exit $code]"
+fi
+
+# L19: a base with no committed check.sh refuses before the rebase, unless
+# --no-check says so.
+r="$land_tmp/l19"; new_repo "$r"
+git -C "$r" rm -q .claude/scripts/check.sh
+git -C "$r" -c user.name=t -c user.email=t@t commit -qm nocheck
+git -C "$r" worktree add -q .worktrees/t19 -b t19 main
+commit_in "$r/.worktrees/t19" a.txt a
+t19_before=$(sha "$r" t19)
+"$LAND" t19 dev -C "$r" >/dev/null 2>&1; code=$?
+if [ "$code" -eq 1 ] && [ "$(sha "$r" t19)" = "$t19_before" ] \
+   && "$LAND" --no-check t19 dev -C "$r" >/dev/null 2>&1 \
+   && git -C "$r" cat-file -e dev:a.txt 2>/dev/null; then
+  ok "land: no committed check.sh refuses before the rebase; --no-check lands"
+else
+  bad "land: a base with no check.sh was handled wrongly [exit $code]"
 fi
 
 # L14: the harness puts a subagent's worktree in .claude/worktrees/agent-*.
@@ -1378,8 +1555,8 @@ text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", open(sys.argv[1]).read(), f
 print(text.count("\n"))
 PY
 )
-  [ "$n" -le 240 ] && ok "$f is $n lines without its usage block (budget 240)" \
-    || bad "$f is $n lines without its usage block, over the 240-line budget"
+  [ "$n" -le 180 ] && ok "$f is $n lines without its usage block (budget 180)" \
+    || bad "$f is $n lines without its usage block, over the 180-line budget, which leaves room under 200 once filled in"
 done
 if grep -nE '[Ss]ection [0-9]' "$ROOT"/CLAUDE-*.md "$ROOT"/README*.md "$ROOT"/agents/*.md \
      "$ROOT"/skills/*/SKILL.md "$ROOT"/docs/*.md "$ROOT"/scripts/*.sh >/dev/null; then
@@ -1476,6 +1653,91 @@ case "$msg" in
   *) bad "stop hook: the message does not list the changes" ;;
 esac
 rm -rf "$st_tmp"
+echo
+
+# --- 11. The format-on-edit hook ------------------------------------------------
+# It runs the checkout's format.sh on the edited file, does nothing while
+# format.sh is the stub, never touches .claude/, and never stalls a session.
+FMT_HOOK="$ROOT/hooks/format-on-edit.sh"
+echo "Format-on-edit hook"
+fm_tmp=$(mk_tmp)
+r="$fm_tmp/r"; mkdir -p "$r/.claude/scripts" "$r/src"
+git -C "$r" init -q -b main
+cp "$ROOT/scripts/format.sh" "$r/.claude/scripts/format.sh"
+echo "x = 1" > "$r/src/a.py"
+echo '{}' > "$r/.claude/settings.json"
+fmt_payload() { python3 -c 'import json, sys; print(json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": sys.argv[1]}}))' "$1"; }
+fmt_case() {
+  # $1 = label. $2 = wanted exit code. $3 = file path.
+  fmt_payload "$3" | "$FMT_HOOK" >/dev/null 2>&1
+  code=$?
+  [ "$code" -eq "$2" ] && ok "format hook: $1" || bad "format hook: $1 [exit $code, wanted $2]"
+}
+fmt_case "does nothing while format.sh is the stub" 0 "$r/src/a.py"
+[ "$(cat "$r/src/a.py")" = "x = 1" ] && ok "format hook: the stub leaves the file alone" \
+  || bad "format hook: the stub changed the file"
+printf '#!/bin/sh\necho formatted >> "$1"\n' > "$r/.claude/scripts/format.sh"
+chmod +x "$r/.claude/scripts/format.sh"
+fmt_case "runs a configured format.sh" 0 "$r/src/a.py"
+grep -q '^formatted$' "$r/src/a.py" && ok "format hook: format.sh formatted the edited file" \
+  || bad "format hook: format.sh did not reach the edited file"
+fmt_case "never formats a file under .claude/" 0 "$r/.claude/settings.json"
+[ "$(cat "$r/.claude/settings.json")" = "{}" ] && ok "format hook: the settings stay untouched" \
+  || bad "format hook: format.sh rewrote a file under .claude/"
+printf '#!/bin/sh\necho "syntax error at line 3" >&2\nexit 1\n' > "$r/.claude/scripts/format.sh"
+fmt_case "reports a failing formatter to the agent" 2 "$r/src/a.py"
+msg=$(fmt_payload "$r/src/a.py" | "$FMT_HOOK" 2>&1 >/dev/null)
+case "$msg" in
+  *"syntax error at line 3"*) ok "format hook: the report carries the formatter's output" ;;
+  *) bad "format hook: the report lost the formatter's output" ;;
+esac
+mkdir -p "$fm_tmp/outside"; echo y > "$fm_tmp/outside/b.py"
+fmt_case "does nothing outside a git checkout" 0 "$fm_tmp/outside/b.py"
+printf 'not json' | "$FMT_HOOK" >/dev/null 2>&1; code=$?
+[ "$code" -eq 0 ] && ok "format hook: a payload it cannot read exits 0" \
+  || bad "format hook: a payload it cannot read exited $code"
+rm -rf "$fm_tmp"
+echo
+
+# --- 12. The scaffold runs its own payload ----------------------------------------
+# This repository is a Claude Code project too. Its .claude/ points at the
+# payload, so every session here runs the controls the scaffold ships, and a
+# broken hook fails here first.
+echo "Dogfood"
+for d in hooks agents skills; do
+  [ "$(readlink "$ROOT/.claude/$d" 2>/dev/null)" = "../$d" ] \
+    && ok ".claude/$d points at the payload" \
+    || bad ".claude/$d is not a symlink to ../$d"
+done
+for s in "$ROOT"/scripts/*.sh; do
+  b=$(basename "$s")
+  case "$b" in
+    check.sh|format.sh)
+      [ -f "$ROOT/.claude/scripts/$b" ] && [ ! -L "$ROOT/.claude/scripts/$b" ] \
+        && ! grep -q '^# scaffold: not configured' "$ROOT/.claude/scripts/$b" \
+        && ok ".claude/scripts/$b holds this repository's own commands" \
+        || bad ".claude/scripts/$b is missing, a symlink, or still the stub" ;;
+    *)
+      [ "$(readlink "$ROOT/.claude/scripts/$b" 2>/dev/null)" = "../../scripts/$b" ] \
+        && ok ".claude/scripts/$b points at the payload" \
+        || bad ".claude/scripts/$b is not a symlink to ../../scripts/$b" ;;
+  esac
+done
+df_tmp=$(mk_tmp)
+cp "$ROOT/.claude/settings.json" "$df_tmp/settings.json"
+[ "$(python3 "$ROOT/dev/merge-settings.py" "$ROOT/settings.json" "$df_tmp/settings.json" 2>&1)" = "0 0" ] \
+  && ok ".claude/settings.json holds every payload rule, hook, and key" \
+  || bad ".claude/settings.json lacks part of the payload settings. Merge settings.json into it."
+rm -rf "$df_tmp"
+# docs/ ships to every target, so it may hold only the stubs. A spec or plan
+# written here belongs in dev/specs/ or dev/plans/.
+extra=$(cd "$ROOT" && git ls-files --cached --others --exclude-standard docs \
+  | grep -vxE 'docs/(index|architecture)\.md|docs/research/\.gitkeep|docs/superpowers/(specs|plans)/\.gitkeep')
+[ -z "$extra" ] && ok "docs/ holds only the stubs that ship" \
+  || bad "docs/ holds files that would ship to every target: $extra"
+df_out=$("$ROOT/.claude/scripts/check-claude-md.sh" "$ROOT" 2>&1); df_code=$?
+[ "$df_code" -eq 0 ] && ok "check-claude-md.sh passes on the scaffold repository itself" \
+  || { bad "check-claude-md.sh fails on the scaffold repository itself"; printf '%s\n' "$df_out" | grep FAIL | sed 's/^/          /'; }
 echo
 
 # --- Report -----------------------------------------------------------------

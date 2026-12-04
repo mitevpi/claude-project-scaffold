@@ -25,7 +25,7 @@ else
 fi
 
 MANUAL="$ROOT/CLAUDE.md"
-BUDGET="${CLAUDE_MD_LINE_BUDGET:-260}"
+BUDGET="${CLAUDE_MD_LINE_BUDGET:-200}"
 
 fail=0
 warn=0
@@ -97,7 +97,8 @@ for path in \
   ".claude/settings.json" \
   ".claude/hooks/block-subagent-git.sh" \
   ".claude/hooks/session-start-git-context.sh" \
-  ".claude/scripts/land-branch.sh"
+  ".claude/scripts/land-branch.sh" \
+  ".claude/scripts/check.sh"
 do
   if [ -f "$ROOT/$path" ]; then
     ok "$path"
@@ -105,6 +106,14 @@ do
     bad "$path is missing. It enforces part of CLAUDE.md."
   fi
 done
+# land-branch.sh refuses to land without a committed check.sh, and the stub
+# that install.sh copies only says that it is not configured.
+if [ -f "$ROOT/.claude/scripts/check.sh" ] && grep -q '^# scaffold: not configured' "$ROOT/.claude/scripts/check.sh"; then
+  bad ".claude/scripts/check.sh is still the stub. Put the full test, lint, and typecheck commands in it, and delete its marker line."
+fi
+if [ -f "$ROOT/.claude/scripts/format.sh" ] && grep -q '^# scaffold: not configured' "$ROOT/.claude/scripts/format.sh"; then
+  caution ".claude/scripts/format.sh is still the stub, so the format-on-edit hook does nothing. Put the project's formatter in it, and delete its marker line."
+fi
 # The rest are required only while the manual names them. A project may drop
 # the Superpowers section or the ste-writing skill, together with its
 # mentions, and still pass.
@@ -112,6 +121,8 @@ for pair in \
   ".claude/scripts/review-package.sh review-package" \
   ".claude/scripts/wave-status.sh wave-status" \
   ".claude/hooks/wave-implementer-stop.sh wave-implementer" \
+  ".claude/hooks/format-on-edit.sh format.sh" \
+  ".claude/scripts/format.sh format.sh" \
   ".claude/agents/wave-implementer.md wave-implementer" \
   ".claude/agents/researcher.md researcher" \
   ".claude/agents/reviewer.md reviewer" \
@@ -166,6 +177,12 @@ for kind in ("commit", "pr"):
         print("warn settings.json does not set attribution.%s to \"\", so Claude Code adds its own attribution, which the manual forbids" % kind)
     elif value:
         print("warn attribution.%s is set, so Claude Code adds attribution the manual forbids: %r" % (kind, value))
+# The sandbox limits where Bash may write and what it may reach on the
+# network. It is the one control here that reads effects, not command text.
+if effective("sandbox").get("enabled") is not True:
+    print("warn the Bash sandbox is off. Set sandbox.enabled to true: the deny rules and hooks read command text, and only the sandbox limits what a command actually writes")
+else:
+    print("ok the Bash sandbox is on")
 if effective("env").get("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH") != "1":
     print("warn CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is not \"1\" in the env block, so a subagent may spawn subagents of its own")
 
@@ -188,6 +205,15 @@ elif m not in ("Bash", "*", ""):
     print("bad block-subagent-git.sh is registered with matcher %r. It must match Bash." % m)
 else:
     print("ok settings.json registers block-subagent-git.sh for Bash")
+
+if os.path.isfile(os.path.join(sys.argv[4], ".claude/hooks/format-on-edit.sh")):
+    m = registered("PostToolUse", "format-on-edit.sh")
+    if m is None:
+        print("warn settings.json does not register format-on-edit.sh under PostToolUse, so edits are never formatted")
+    elif not all(t in m for t in ("Edit", "Write")) and m not in ("*", ""):
+        print("warn format-on-edit.sh is registered with matcher %r. It must match Edit and Write." % m)
+    else:
+        print("ok settings.json registers format-on-edit.sh after each edit")
 
 if registered("SessionStart", "session-start-git-context.sh") is None:
     print("bad settings.json does not register session-start-git-context.sh under SessionStart")
@@ -228,14 +254,19 @@ except OSError:
 # chr(96) is a backtick. A literal one here breaks bash 3.2, which parses
 # this heredoc inside a command substitution.
 tick = chr(96)
-row = re.search(r"^\|\s*Test \(full suite\)\s*\|\s*" + tick + "([^" + tick + "]+)" + tick, manual, re.M)
+row = re.search(r"^\|\s*Test \(single file\)\s*\|\s*" + tick + "([^" + tick + "]+)" + tick, manual, re.M)
 if row and "{{" not in row.group(1):
     test_cmd = row.group(1).strip()
     allow = d.get("permissions", {}).get("allow", []) + local.get("permissions", {}).get("allow", [])
     if any(covers(r, test_cmd) for r in allow):
-        print("ok an allow rule covers the full test command, so a background agent can run it")
+        print("ok an allow rule covers the focused test command, so a background agent can run it")
     else:
-        print("warn no allow rule covers the full test command %r. Every background agent stops at it until someone answers the prompt. Add \"Bash(%s:*)\" to permissions.allow" % (test_cmd, test_cmd))
+        print("warn no allow rule covers the focused test command %r. Every background agent stops at it until someone answers the prompt. Add \"Bash(%s:*)\" to permissions.allow" % (test_cmd, test_cmd))
+
+# land-branch.sh runs check.sh before every landing, and an agent runs it as
+# its last check. Without an allow rule, a background agent stops at it.
+if not any(covers(r, ".claude/scripts/check.sh") for r in d.get("permissions", {}).get("allow", []) + local.get("permissions", {}).get("allow", [])):
+    print("warn no allow rule covers .claude/scripts/check.sh. Add \"Bash(.claude/scripts/check.sh)\" to permissions.allow")
 
 required = [
     "Bash(git reset --hard:*)",
@@ -293,7 +324,9 @@ fi
 # non-blocking error. The command runs anyway, so the hook fails open silently.
 hook="$ROOT/.claude/hooks/block-subagent-git.sh"
 for f in "$hook" "$ROOT/.claude/hooks/session-start-git-context.sh" "$ROOT/.claude/hooks/wave-implementer-stop.sh" \
-         "$ROOT/.claude/scripts/land-branch.sh" "$ROOT/.claude/scripts/wave-status.sh"; do
+         "$ROOT/.claude/scripts/land-branch.sh" "$ROOT/.claude/scripts/wave-status.sh" \
+         "$ROOT/.claude/scripts/check.sh" "$ROOT/.claude/scripts/format.sh" \
+         "$ROOT/.claude/hooks/format-on-edit.sh"; do
   [ -f "$f" ] || continue
   if [ -x "$f" ]; then
     ok "${f#"$ROOT"/} is executable"
@@ -380,8 +413,16 @@ for skill in "$ROOT"/.claude/skills/*/SKILL.md; do
   [ -f "$skill" ] || continue
   name=$(basename "$(dirname "$skill")")
   personal="${HOME:-}/.claude/skills/$name/SKILL.md"
-  if [ -f "$personal" ] && ! cmp -s "$skill" "$personal"; then
-    caution "the personal skill ~/.claude/skills/$name shadows .claude/skills/$name, and they differ. Delete or re-sync the personal copy."
+  [ -f "$personal" ] || continue
+  # A symlink names the other copy's home, so the warning can say where it lives.
+  where="~/.claude/skills/$name"
+  if [ -L "${HOME:-}/.claude/skills/$name" ]; then
+    where="$where -> $(cd "${HOME:-}/.claude/skills/$name" 2>/dev/null && pwd -P)"
+  fi
+  if ! cmp -s "$skill" "$personal"; then
+    caution "the personal skill $where shadows .claude/skills/$name on this machine, and they differ. Teammates run the project copy; you run yours. Keep one source: delete the personal copy, or copy it over the project one and commit."
+  else
+    ok "the personal skill $where is identical to .claude/skills/$name. It still runs in place of the project copy, so change both together."
   fi
 done
 
@@ -403,6 +444,100 @@ done
 for dir in "docs/superpowers/specs" "docs/superpowers/plans"; do
   [ -d "$ROOT/$dir" ] && ok "$dir/" || caution "$dir/ is missing. Superpowers writes there."
 done
+
+# --- 11. The Superpowers alignment still holds ---------------------------------
+# The manual overrides Superpowers at a few points, and those overrides name
+# paths and behaviour of one plugin version. A plugin release can move them.
+# This reads the installed plugin, if any, and warns when the version differs
+# from the one the scaffold was checked against, or when a path or behaviour
+# the scaffold depends on is no longer in the plugin's skills.
+SUPERPOWERS_ALIGNED="7.0.2"
+if grep -q '^## Superpowers workflow' "$MANUAL" && command -v python3 >/dev/null 2>&1; then
+  config_dir="${CLAUDE_CONFIG_DIR:-${HOME:-}/.claude}"
+  drift_report=$(python3 - "$config_dir/plugins/installed_plugins.json" "$SUPERPOWERS_ALIGNED" <<'PY'
+import json, os, sys
+try:
+    plugins = json.load(open(sys.argv[1])).get("plugins", {})
+except (OSError, ValueError):
+    print("none")
+    sys.exit(0)
+entries = [e for k, v in plugins.items() if k.split("@")[0] == "superpowers" for e in v]
+if not entries:
+    print("none")
+    sys.exit(0)
+entry = entries[0]
+version = entry.get("version") or "unknown"
+root = os.path.join(entry.get("installPath") or "", "skills")
+if version != sys.argv[2]:
+    print("warn Superpowers %s is installed. The scaffold was checked against %s. Re-check the points under Keeping up with plugin changes in the scaffold README." % (version, sys.argv[2]))
+else:
+    print("ok Superpowers %s matches the version the scaffold was checked against" % version)
+def holds(rel, text):
+    try:
+        return text in open(os.path.join(root, rel)).read()
+    except OSError:
+        return False
+anchors = [
+    ("brainstorming/SKILL.md", "docs/superpowers/specs/", "the spec path"),
+    ("writing-plans/SKILL.md", "docs/superpowers/plans/", "the plan path"),
+    ("using-git-worktrees/SKILL.md", ".worktrees", "the worktree directory"),
+    ("executing-plans/SKILL.md", ".superpowers/sdd/", "the SDD ledger path"),
+    ("subagent-driven-development/implementer-prompt.md", "Commit your work", "the implementer commit"),
+]
+for rel, text, what in anchors:
+    if holds(rel, text):
+        print("ok Superpowers still holds %s" % what)
+    else:
+        print("warn Superpowers no longer holds %s: %s does not contain %s. The manual may now override nothing, or the wrong thing." % (what, rel, text))
+PY
+)
+  while IFS= read -r line; do
+    case "$line" in
+      ok\ *)  ok "${line#ok }" ;;
+      warn\ *) caution "${line#warn }" ;;
+    esac
+  done <<EOF
+$drift_report
+EOF
+fi
+
+# --- 12. The frontend profile ------------------------------------------------------
+# install.sh --frontend installs the Impeccable rule file. While it is there,
+# the design sources of truth and the plugin settings must be in place too.
+if [ -f "$ROOT/.claude/rules/frontend-design.md" ]; then
+  for doc in PRODUCT.md DESIGN.md; do
+    if [ -f "$ROOT/$doc" ]; then
+      ok "$doc exists for the frontend profile"
+    else
+      caution "$doc is missing. Run /impeccable init in Claude Code, and commit what it writes."
+    fi
+  done
+  if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    if git -C "$ROOT" check-ignore -q .impeccable/config.json; then
+      bad ".gitignore hides .impeccable/config.json. Ignore only .impeccable/config.local.json: teammates and worktrees need the shared design config."
+    else
+      ok ".impeccable/config.json stays tracked"
+    fi
+    if git -C "$ROOT" check-ignore -q .impeccable/config.local.json; then
+      ok ".gitignore covers .impeccable/config.local.json"
+    else
+      caution ".gitignore does not cover .impeccable/config.local.json, which holds one machine's settings"
+    fi
+  fi
+  if command -v python3 >/dev/null 2>&1 && [ -f "$ROOT/.claude/settings.json" ]; then
+    plugins=$(python3 -c 'import json, sys; p = json.load(open(sys.argv[1])).get("enabledPlugins") or {}; print(p.get("impeccable@impeccable"), p.get("frontend-design@claude-plugins-official"))' "$ROOT/.claude/settings.json" 2>/dev/null)
+    case "$plugins" in
+      "True False") ok "settings.json enables Impeccable and turns frontend-design off" ;;
+      "True "*) caution "settings.json does not turn the frontend-design plugin off. Its skill competes with Impeccable for every UI request." ;;
+      *) caution "settings.json does not enable impeccable@impeccable, so the frontend rules point at a plugin that is not on" ;;
+    esac
+  fi
+  # A personal copy of the skill beside the plugin registers Impeccable twice,
+  # often at two versions.
+  if [ -f "${HOME:-}/.claude/skills/impeccable/SKILL.md" ]; then
+    caution "a personal copy of Impeccable sits in ~/.claude/skills/impeccable beside the plugin. Two installs can run two versions. Keep the plugin, and delete the personal copy."
+  fi
+fi
 
 echo
 if [ "$fail" -gt 0 ]; then

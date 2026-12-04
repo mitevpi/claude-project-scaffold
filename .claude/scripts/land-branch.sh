@@ -1,0 +1,1 @@
+../../scripts/land-branch.sh

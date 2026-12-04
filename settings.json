@@ -11,6 +11,12 @@
   "worktree": {
     "baseRef": "head"
   },
+  "sandbox": {
+    "enabled": true,
+    "excludedCommands": [
+      ".claude/scripts/land-branch.sh *"
+    ]
+  },
   "permissions": {
     "allow": [
       "Bash(git status:*)",
@@ -24,7 +30,8 @@
       "Bash(git worktree list:*)",
       "Bash(.claude/scripts/wave-status.sh:*)",
       "Bash(.claude/scripts/review-package.sh:*)",
-      "Bash(.claude/scripts/land-branch.sh:*)"
+      "Bash(.claude/scripts/land-branch.sh:*)",
+      "Bash(.claude/scripts/check.sh)"
     ],
     "deny": [
       "Bash(git reset --hard:*)",
@@ -117,6 +124,18 @@
           {
             "type": "command",
             "command": "sh -c 'd=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; exec \"$d/.claude/hooks/block-subagent-git.sh\"'"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh -c 'd=\"${CLAUDE_PROJECT_DIR:-$PWD}\"; exec \"$d/.claude/hooks/format-on-edit.sh\"'",
+            "timeout": 60
           }
         ]
       }

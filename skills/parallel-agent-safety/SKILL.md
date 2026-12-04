@@ -22,7 +22,8 @@ Three controls protect a wave. They differ in strength.
    clean, tag, or create a worktree. Claude Code's worktree isolation blocks an edit,
    a command, or a git redirect that an isolated agent aims at the main checkout. The
    `wave-implementer-stop` hook sends a wave implementer back once when it tries to
-   finish with uncommitted work.
+   finish with uncommitted work. `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` stops a
+   subagent from spawning a subagent of its own.
 2. **Configured.** The agents a repository may define in `.claude/agents/`, where a
    `researcher` and a `reviewer` hold no write tools, so they cannot write, and a
    `wave-implementer` declares `isolation: worktree`, so it always gets its own
@@ -59,7 +60,8 @@ Write the partition down before you launch anything.
 - Merge two subtasks into one when they need the same file. Do not hope that the merge
   will resolve cleanly.
 - Keep every shared hotspot for yourself: build config, routes, registries, lockfiles,
-  migrations, `README.md`, `CLAUDE.md`, and any generated file.
+  migrations, `README.md`, `CLAUDE.md`, design sources such as `DESIGN.md`, and any
+  generated file.
 - Define the contracts first. Name the function signature, the schema, or the interface
   that both sides must respect. Put it in every brief that touches it.
 
@@ -200,11 +202,9 @@ For each branch:
 1. Read the full diff. You own this review. Do not delegate it to the agent that wrote
    the code. `.claude/scripts/review-package.sh <base> <branch>` writes it to a file for
    a `reviewer` pass first, where the repository has the script.
-2. Land it with
-   `.claude/scripts/land-branch.sh --check "<full check command>" <branch> <base>`. The
-   check command is the full test suite plus the lint and typecheck commands from the
-   repository's CLAUDE.md. The script rebases the branch onto the current base, runs the
-   check in the branch's worktree, fast-forwards the base only when the check passes,
+2. Land it with `.claude/scripts/land-branch.sh <branch> <base>`. The script rebases
+   the branch onto the current base, runs `.claude/scripts/check.sh` as the base has it
+   committed, in the branch's worktree, fast-forwards the base only when the check passes,
    removes the worktree, and then deletes the branch. That order matters: git refuses to
    delete a branch that a worktree still has checked out. The fast-forward makes the
    base identical to the branch that passed, so the check covers the base too. Where the

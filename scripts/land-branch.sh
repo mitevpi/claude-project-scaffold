@@ -2,20 +2,27 @@
 # land-branch.sh: land one finished branch on its base branch, safely.
 #
 # Usage:
-#   .claude/scripts/land-branch.sh [--check <cmd>] <branch> <base> [-C <repo>]
-#   .claude/scripts/land-branch.sh --rebase-only [--check <cmd>] <branch> <base> [-C <repo>]
+#   .claude/scripts/land-branch.sh [--no-check] <branch> <base> [-C <repo>]
+#   .claude/scripts/land-branch.sh --rebase-only [--no-check] <branch> <base> [-C <repo>]
 #
-# It rebases <branch> onto <base>, fast-forwards <base>, removes the branch's
-# worktree, and deletes the branch. It works whether or not either branch is
-# checked out, and in whichever worktree it is checked out.
+# It rebases <branch> onto <base>, runs the project's check, fast-forwards
+# <base>, removes the branch's worktree, and deletes the branch. It works
+# whether or not either branch is checked out, and in whichever worktree it is
+# checked out.
 #
-# --check runs <cmd> through sh in the rebased branch's checkout, after the
-# rebase and before the fast-forward. A failing check stops the landing, so
-# the base never moves to a combination that fails. Pass the project's full
-# test, lint, and typecheck command. A branch that is checked out nowhere is
-# checked in a temporary worktree, which holds no installed dependencies.
+# The check is .claude/scripts/check.sh as <base> has it committed. It runs in
+# the rebased branch's checkout, after the rebase and before the fast-forward,
+# so the base never moves to a combination that fails. It comes from the base,
+# never from the branch, so a branch cannot weaken the check that judges it. A
+# branch that is checked out nowhere is checked in a temporary worktree, which
+# holds no installed dependencies. When <base> holds no check.sh, the script
+# refuses. --no-check skips the check, for a repository that has none yet.
 #
-# --rebase-only stops after the rebase, and after the check when one is given.
+# The script takes no command to run. An allow rule lets it run with no
+# prompt, and an argument that it passed to a shell would run anything that
+# way. An earlier --check <cmd> option did exactly that, and is refused.
+#
+# --rebase-only stops after the rebase, and after the check.
 #
 # Why a script and not a sequence in CLAUDE.md: the written sequence failed in a
 # worktree ("already used by worktree"), and a failed step is where an agent
@@ -41,7 +48,7 @@ branch=""
 base=""
 repo="."
 rebase_only=0
-check=""
+check=1
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -49,9 +56,10 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "-C needs a repository path" >&2; exit 2; }
       repo=$2; shift 2 ;;
     --rebase-only) rebase_only=1; shift ;;
-    --check)
-      [ $# -ge 2 ] && [ -n "$2" ] || { echo "--check needs a command" >&2; exit 2; }
-      check=$2; shift 2 ;;
+    --no-check) check=0; shift ;;
+    --check|--check=*)
+      echo "--check <cmd> was removed: it ran its argument with no prompt. Put the check in .claude/scripts/check.sh and commit it on the base. land-branch.sh runs it by default." >&2
+      exit 2 ;;
     -h|--help)
       awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       exit 0 ;;
@@ -67,7 +75,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$branch" ] || [ -z "$base" ]; then
-  echo "usage: land-branch.sh [--rebase-only] [--check <cmd>] <branch> <base> [-C <repo>]" >&2
+  echo "usage: land-branch.sh [--rebase-only] [--no-check] <branch> <base> [-C <repo>]" >&2
   exit 2
 fi
 
@@ -111,6 +119,10 @@ if [ -n "$branch_wt" ] && is_dirty "$branch_wt"; then
   refuse "$branch_wt holds uncommitted or untracked work. Commit it, or ask the owner."
 fi
 
+if [ "$check" -eq 1 ] && ! g cat-file -e "refs/heads/$base:.claude/scripts/check.sh" 2>/dev/null; then
+  refuse "$base holds no committed .claude/scripts/check.sh, so there is no check to run. Fill it in and commit it, or pass --no-check."
+fi
+
 # --- 1. Rebase the branch onto the base -----------------------------------------
 if g merge-base --is-ancestor "$base" "$branch"; then
   say "no rebase needed: $branch already contains $base"
@@ -134,17 +146,27 @@ else
 fi
 
 # --- 2. Check the rebased branch ---------------------------------------------
-if [ -n "$check" ]; then
+# The check comes from the base's committed tree. A copy in a private
+# temporary file runs, so neither the branch nor an uncommitted edit in any
+# checkout decides what the check is.
+if [ "$check" -eq 1 ]; then
+  check_file=$(mktemp "${TMPDIR:-/tmp}/land-check.XXXXXX") || refuse "could not create a temporary file for the check."
+  if ! g show "refs/heads/$base:.claude/scripts/check.sh" > "$check_file" 2>/dev/null; then
+    rm -f "$check_file"
+    refuse "$base holds no committed .claude/scripts/check.sh, so there is no check to run. Fill it in and commit it, or pass --no-check."
+  fi
+  chmod 700 "$check_file"
   scratch=""
   where=$branch_wt
   if [ -z "$where" ]; then
     scratch=$(new_scratch)
-    g worktree add -q --detach "$scratch" "$branch" || refuse "could not create a temporary worktree to run the check in."
+    g worktree add -q --detach "$scratch" "$branch" || { rm -f "$check_file"; refuse "could not create a temporary worktree to run the check in."; }
     where=$scratch
   fi
-  say "checking $branch: $check"
-  (cd "$where" && sh -c "$check")
+  say "checking $branch with $base:.claude/scripts/check.sh"
+  (cd "$where" && "$check_file")
   check_code=$?
+  rm -f "$check_file"
   # No --force here either. A check that wrote untracked files into the
   # temporary worktree leaves it in place, and the message names it.
   if [ -n "$scratch" ] && ! g worktree remove "$scratch" >/dev/null 2>&1; then
@@ -156,7 +178,7 @@ if [ -n "$check" ]; then
 fi
 
 if [ "$rebase_only" -eq 1 ]; then
-  if [ -n "$check" ]; then
+  if [ "$check" -eq 1 ]; then
     echo "Rebased and checked $branch on $base. Nothing landed. Run again without --rebase-only to land."
   else
     echo "Rebased $branch onto $base. Nothing landed. Test the branch, then run again without --rebase-only."
