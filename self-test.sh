@@ -1792,6 +1792,13 @@ cp "$ROOT/.claude/settings.json" "$df_tmp/settings.json"
   || bad ".claude/settings.json lacks part of the payload settings. Merge settings.json into it."
 rm -rf "$df_tmp"
 df_out=$("$ROOT/.claude/scripts/check-claude-md.sh" "$ROOT" 2>&1); df_code=$?
+case "$df_out" in
+  *"warn  README.md is"*) bad "the scaffold's own README is over its line budget" ;;
+  *) ok "the scaffold's own README is inside its line budget" ;;
+esac
+grep -q 'docs/maintaining.md' "$ROOT/scripts/check-claude-md.sh" && [ -f "$ROOT/docs/maintaining.md" ] \
+  && ok "the Superpowers version warning names docs/maintaining.md, and the file exists" \
+  || bad "the Superpowers version warning does not name an existing docs/maintaining.md"
 [ "$df_code" -eq 0 ] && ok "check-claude-md.sh passes on the scaffold repository itself" \
   || { bad "check-claude-md.sh fails on the scaffold repository itself"; printf '%s\n' "$df_out" | grep FAIL | sed 's/^/          /'; }
 echo

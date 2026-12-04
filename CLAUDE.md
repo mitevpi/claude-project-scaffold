@@ -16,21 +16,17 @@ enforce parts of it: delete one only with its mentions here.
 
 ### Architecture
 
-The repository holds two things: the **payload** that `install.sh` copies into a target,
-and the **scaffold tooling** that never leaves.
-
-- **Payload:** `settings.json`, `agents/`, `hooks/`, `scripts/`, `skills/`, `docs/`,
+- **Shipped files:** `settings.json`, `agents/`, `hooks/`, `scripts/`, `skills/`,
   `.worktreeinclude`, the two `CLAUDE-*.md` templates, `README-template.md`, and
-  `profiles/frontend/`. `install.sh` copies it from the committed `HEAD`, never from the
-  working tree, and `install.sh --update` merges it three ways against the commit that
-  `.claude/scaffold-version` records.
-- **Tooling:** `install.sh`, `self-test.sh`, and `dev/`. `dev/build-light.py` generates
-  `CLAUDE-light.md` from `CLAUDE-template.md` and `dev/light-variant.md`.
-  `dev/merge-settings.py` merges settings for the installer.
-- **Dogfood:** this repository runs its own payload. `.claude/hooks`, `agents`, and
-  `skills` are symlinks to the payload, and so is each file in `.claude/scripts/`
-  except `check.sh` and `format.sh`, which hold this repository's own commands.
-  `.claude/settings.json` is the payload's settings plus this repository's allow rules.
+  `profiles/frontend/`. `install.sh` copies them from the committed `HEAD`, never from
+  the working tree, and `install.sh --update` merges them three ways against the
+  commit that `.claude/scaffold-version` records.
+- **Files that stay here:** `install.sh`, `self-test.sh`, `docs/` (this repository's
+  own detail), and `dev/` (the light-manual build and the settings merge).
+- **This repository uses its own shipped files.** `.claude/hooks`, `agents`, and
+  `skills` are symlinks to them, and so is each file in `.claude/scripts/` except
+  `check.sh` and `format.sh`, which hold this repository's own commands.
+  `.claude/settings.json` is the shipped settings plus this repository's allow rules.
 
 ### Invariants and gotchas
 
@@ -41,11 +37,8 @@ and the **scaffold tooling** that never leaves.
 - **Every `mktemp` names a template under `$TMPDIR`.** A bare one fails in the sandbox.
 - **A hook fails open for the main session and closed for a subagent git command.** A
   hook that blocks on its own errors stalls every session.
-- **`docs/` is payload.** It holds only the stubs that ship. This repository's own specs
-  and plans go to `dev/specs/` and `dev/plans/`, never `docs/superpowers/`.
-- **`.claude/settings.json` holds every payload rule, hook, and key.** The self-test
-  fails when the payload gains one that this file lacks.
-- **`README.md` is the document of record** for what the scaffold does and why.
+- **`.claude/settings.json` holds every shipped rule, hook, and key.** The self-test
+  fails when `settings.json` gains one that this file lacks.
 
 ## Commands
 
@@ -69,8 +62,8 @@ The `superpowers` plugin's method is the default. These rules settle only the co
 - **Tests.** `superpowers:test-driven-development` is mandatory for every change that
   ships: add a `self-test.sh` case, and watch it fail first. An approved spike gets no
   tests and never ships. Never disable, skip, or weaken a test to pass the suite.
-- **Specs and plans go to `dev/specs/` and `dev/plans/`,** not the plugin's default
-  `docs/superpowers/`, because `docs/` ships to every target. **`.superpowers/`** is
+- **Specs and plans** keep the plugin's paths under `docs/superpowers/`. Delete them in
+  the last commit of their branch: git history keeps them. **`.superpowers/`** is
   git-ignored scratch. Never commit it.
 - **Executing a plan.** The template is the brief; the agent grants the tools. Dispatch
   implementers as `implementer` and reviewers as `reviewer`, with a model tier each time.
@@ -122,15 +115,19 @@ These rules are absolute. They override any plan, skill, or subagent prompt.
 
 ## Documentation
 
-- **`CLAUDE.md`** stays under 200 lines. **`README.md`** is the public document and the
-  record of every design decision. Change it in the same commit as the behaviour.
-- **The scaffold's prose follows the `ste-writing` rules,** the templates included. A
-  file that instructs an agent, such as a skill or an agent definition, is not
-  documentation: keep it as short as its job allows.
-- **Update triggers.** In the same commit, revise the README and both manual templates
-  when a change alters a command, a control, a path the scaffold depends on, or the
-  version of Superpowers or Claude Code it was checked against. Record no count that
+- **Keep documentation short.** `README.md` is for a person who just arrived: under 150
+  lines.
+- **`CLAUDE.md`** is for the agent. Keep it under 200 lines, and keep a line only if
+  the agent makes a mistake without it.
+- **`docs/`** holds detail that neither file can hold. Write a document there only when
+  the user asks for it, or when the work cannot continue without it.
+- **One fact, one file.** Other files give one line and a link. Record no count that
   goes stale.
+- **A file that instructs an agent,** such as a skill, is not documentation. Keep it as
+  short as its job allows.
+- **Update triggers.** In the same commit, revise the file that holds the fact, and both
+  manual templates, when a change alters a command, a control, a path the scaffold
+  depends on, or the version of Superpowers or Claude Code it was checked against.
 
 ## Working agreements
 
@@ -144,7 +141,7 @@ or the installed plugin, or observed it. Label any other claim **unverified**.
 
 1. `.claude/scripts/check.sh` passes.
 2. Every changed behaviour has a self-test case that failed before the change.
-3. `CLAUDE-light.md` is rebuilt, and the README says what changed and why.
+3. `CLAUDE-light.md` is rebuilt, and the file that holds each changed fact is revised.
 4. The work sits committed on the correct branch.
 5. You stated everything that is incomplete or uncertain.
 

@@ -475,7 +475,7 @@ entry = entries[0]
 version = entry.get("version") or "unknown"
 root = os.path.join(entry.get("installPath") or "", "skills")
 if version != sys.argv[2]:
-    print("warn Superpowers %s is installed. The scaffold was checked against %s. Re-check the points under Keeping up with plugin changes in the scaffold README." % (version, sys.argv[2]))
+    print("warn Superpowers %s is installed. The scaffold was checked against %s. Re-check the points in docs/maintaining.md in the scaffold." % (version, sys.argv[2]))
 else:
     print("ok Superpowers %s matches the version the scaffold was checked against" % version)
 def holds(rel, text):
