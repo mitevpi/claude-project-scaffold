@@ -1604,6 +1604,22 @@ PY
   [ "$n" -le 180 ] && ok "$f is $n lines without its usage block (budget 180)" \
     || bad "$f is $n lines without its usage block, over the 180-line budget, which leaves room under 200 once filled in"
 done
+n=$(python3 - "$ROOT/README-template.md" <<'PY'
+import re, sys
+text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", open(sys.argv[1]).read(), flags=re.S)
+print(text.count("\n"))
+PY
+)
+[ "$n" -le 120 ] && ok "README-template.md is $n lines without its usage block (budget 120)" \
+  || bad "README-template.md is $n lines without its usage block, over the 120-line budget, which leaves room under 150 once filled in"
+grep -q 'under 150 lines' "$ROOT/README-template.md" \
+  && ok "README-template.md states the 150-line README budget" \
+  || bad "README-template.md does not state the 150-line README budget"
+# The scaffold ships no docs/ stubs, so nothing it ships may send a reader to one.
+stale=$(cd "$ROOT" && grep -nE 'docs/(index|architecture)\.md|docs/research' \
+  CLAUDE-*.md README-template.md install.sh scripts/*.sh)
+[ -z "$stale" ] && ok "no shipped file names a docs/ stub" \
+  || { bad "a shipped file names a docs/ stub that the scaffold no longer ships:"; printf '%s\n' "$stale" | sed 's/^/          /'; }
 if grep -nE '[Ss]ection [0-9]' "$ROOT"/CLAUDE-*.md "$ROOT"/README*.md "$ROOT"/agents/*.md \
      "$ROOT"/skills/*/SKILL.md "$ROOT"/docs/*.md "$ROOT"/scripts/*.sh >/dev/null; then
   bad "a file refers to a manual section by number. Use the section name:"

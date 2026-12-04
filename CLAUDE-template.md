@@ -16,8 +16,8 @@ when releases come from a separate branch. For a solo repo where you own `main`,
 4. Delete the Superpowers workflow section if you do not use the plugin. Sections refer
    to each other by name, so nothing else needs to change.
 5. Budget: keep the filled-in file under 200 lines. It is read in full in every
-   session, and a longer file costs context and adherence. Move detail into `docs/`, a
-   skill, or a path-scoped rule in `.claude/rules/`. CLAUDE_MD_LINE_BUDGET changes the
+   session, and a longer file costs context and adherence. Move detail into a skill, a
+   path-scoped rule in `.claude/rules/`, or `docs/`. CLAUDE_MD_LINE_BUDGET changes the
    check's limit.
 6. For a non-Claude agent, symlink `AGENTS.md` to this file. Do not keep two copies.
 7. Add an allow rule to `.claude/settings.json` for each focused test command, such as
@@ -43,7 +43,7 @@ The internal operating manual for this repository, read first in every session. 
 ### Architecture
 
 {{The mental model that no single file contains: how the pieces fit, what calls what,
-where the boundaries are. 5 to 15 lines. Put diagrams in `docs/architecture.md`.}}
+where the boundaries are. 5 to 15 lines.}}
 
 ### Invariants and gotchas
 
@@ -147,17 +147,21 @@ These rules are absolute. They override any plan, skill, or subagent prompt.
 
 ## Documentation
 
-- **`CLAUDE.md`** stays under 200 lines. Move a long topic to `docs/` or a skill. Put
-  guidance for some files only in `.claude/rules/<topic>.md` with a `paths:` list.
-- **`README.md`** is the public document. **`docs/`** holds everything long, each file
-  listed in `docs/index.md`, except `docs/superpowers/`, which the plugin owns.
-- **Research output is a deliverable.** Write it to `docs/research/{{slug}}.md` before
-  the session ends. Cite in {{MLA | APA | plain links}}, with a full source list.
+Keep documentation short. Write what a reader needs, and link to the rest.
 
-**Update triggers.** In the same commit as the change, revise this file, the README, and
-the matching `docs/` entry whenever a change alters a command, adds or changes an
-invariant, moves an architectural boundary, or adds a dependency. Record no count that
-goes stale, such as the number of tests.
+- **`README.md`** is for a person who just arrived: what the project is, how to use
+  it, how to develop it, and links. Keep it under 150 lines.
+- **`CLAUDE.md`** is for the agent. Keep it under 200 lines, and keep a line only if
+  the agent makes a mistake without it. Put guidance for some files only in
+  `.claude/rules/<topic>.md` with a `paths:` list.
+- **`docs/`** holds detail that neither file can hold. Write a document there only when
+  the user asks for it, or when the work cannot continue without it. Answer research
+  in chat unless the user asks for a document.
+- **One fact, one file.** Other files give one line and a link. Record no count that
+  goes stale, such as the number of tests.
+
+**Update triggers.** In the same commit as the change, revise the file that holds the
+fact when a change alters a command, an invariant, a boundary, or a dependency.
 
 ## Code comments
 
