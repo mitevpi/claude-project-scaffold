@@ -26,6 +26,7 @@ fi
 
 MANUAL="$ROOT/CLAUDE.md"
 BUDGET="${CLAUDE_MD_LINE_BUDGET:-200}"
+README_BUDGET="${README_LINE_BUDGET:-150}"
 
 fail=0
 warn=0
@@ -85,9 +86,18 @@ done
 # --- 3. Line budget ----------------------------------------------------------
 lines=$(wc -l < "$MANUAL" | tr -d ' ')
 if [ "$lines" -gt "$BUDGET" ]; then
-  caution "CLAUDE.md is $lines lines, over the ~$BUDGET budget. Move detail into docs/ or a skill."
+  caution "CLAUDE.md is $lines lines, over the ~$BUDGET budget. Move detail into a skill, a path-scoped rule, or docs/."
 else
   ok "CLAUDE.md is $lines lines (budget ~$BUDGET)"
+fi
+# A README is for a person who just arrived. Detail goes into docs/.
+if [ -f "$ROOT/README.md" ]; then
+  lines=$(wc -l < "$ROOT/README.md" | tr -d ' ')
+  if [ "$lines" -gt "$README_BUDGET" ]; then
+    caution "README.md is $lines lines, over the ~$README_BUDGET budget. Cut it, and link to docs/ for detail."
+  else
+    ok "README.md is $lines lines (budget ~$README_BUDGET)"
+  fi
 fi
 
 # --- 4. Companion files ------------------------------------------------------

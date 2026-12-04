@@ -721,6 +721,24 @@ PY2
   esac
   rm -rf "$target/docs"
 
+  # A README has a line budget, as the manual does.
+  cp "$target/README.md" "$tmp/readme.saved"
+  seq 151 > "$target/README.md"
+  case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
+    *warn*"README.md is 151 lines"*) ok "check-claude-md.sh warns about a README over 150 lines" ;;
+    *) bad "check-claude-md.sh did not warn about a 151-line README" ;;
+  esac
+  case "$(README_LINE_BUDGET=200 "$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
+    *ok*"README.md is 151 lines (budget ~200)"*) ok "README_LINE_BUDGET changes the README budget" ;;
+    *) bad "README_LINE_BUDGET did not change the README budget" ;;
+  esac
+  seq 150 > "$target/README.md"
+  case "$("$target/.claude/scripts/check-claude-md.sh" "$target" 2>&1)" in
+    *ok*"README.md is 150 lines (budget ~150)"*) ok "check-claude-md.sh accepts a README of 150 lines" ;;
+    *) bad "check-claude-md.sh did not accept a 150-line README" ;;
+  esac
+  cp "$tmp/readme.saved" "$target/README.md"
+
   # The check must catch a hook that is on disk but not wired into settings.
   # Without the wiring, the hook never runs, and a pass is false confidence.
   settings_edit() {
