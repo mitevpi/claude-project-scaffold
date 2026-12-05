@@ -377,7 +377,7 @@ except ValueError:
     old = {}
 sys.exit(0 if "sandbox" in old and "sandbox" not in json.load(open(sys.argv[2])) else 1)' "$old_settings" "$TARGET/.claude/settings.json" 2>/dev/null; then
   echo "  note  the Bash sandbox is now opt-in, so this update turned it off."
-  echo "        To keep it on, run: install.sh --update --sandbox $TARGET"
+  echo "        To turn it back on, commit this update, then run: install.sh --update --sandbox $TARGET"
 fi
 
 # The version record is what makes a later --update possible.
@@ -512,7 +512,7 @@ fi
 
 if [ "$sandbox" -eq 0 ]; then
   echo
-  echo "The Bash sandbox is off. To turn it on, run install.sh --update --sandbox."
+  echo "The Bash sandbox is off. To turn it on, commit the install, then run install.sh --update --sandbox."
 fi
 
 if [ "$skipped" -gt 0 ]; then

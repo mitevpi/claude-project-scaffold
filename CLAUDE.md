@@ -8,7 +8,7 @@ enforce parts of it: delete one only with its mentions here.
 
 - **What it is:** a starting configuration for a repository worked on with Claude Code
   and the `superpowers` plugin: two manual templates, a permission ruleset, hooks,
-  subagent definitions, skills, an installer, and an optional frontend profile.
+  subagent definitions, skills, an installer, and optional frontend and sandbox profiles.
 - **Status:** maintained.
 - **Stack:** POSIX shell for the hooks, bash for the scripts and the installer, Python 3
   for JSON and the light-manual build. No package manager, no dependencies.

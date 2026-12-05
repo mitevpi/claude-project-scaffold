@@ -58,10 +58,12 @@ Every other git command depends on the permission mode.
 - **Two sessions in one checkout share one working tree.** Each can commit, stash, and
   switch branches. The session-start hook warns, but it does not lock. Start each
   parallel session in its own worktree.
-- **The sandbox does not block Bash writes to `.claude/scripts/`.** It blocks them for
-  the settings, hooks, agents, and skills. `land-branch.sh` runs `check.sh` from the
-  base branch's last commit, so an uncommitted edit does not change the check. Read
-  every diff that touches `.claude/`.
+- **Without the sandbox, Bash can rewrite the scaffold's own controls.** The ask rules
+  guard the settings, hooks, scripts, and agents against the Edit tool only, so `sed -i`
+  or a redirect gets past them. The sandbox blocks Bash writes to the settings, hooks,
+  agents, and skills, but not to `.claude/scripts/`. `land-branch.sh` runs `check.sh` from the base branch's last
+  commit, so an uncommitted edit does not change the check. Read every diff that
+  touches `.claude/`.
 - **Agent teams share one working directory.** A teammate gets no worktree. With teams
   turned on, a named Agent call starts a teammate unless it sets isolation itself.
   `wave-implementer` always does. Do not use teams for agents that write.
@@ -73,8 +75,8 @@ Every other git command depends on the permission mode.
   tool's folder in the home directory, and hosts that are not on its list. It also keeps
   `.git/worktrees` and `.git/config` read-only, so `git worktree add` outside
   `land-branch.sh` needs a retry outside the sandbox. Without it, a command can write
-  where you can write and reach any host. Turn it on with `install.sh --update
-  --sandbox`. This repository keeps it on.
+  where you can write and reach any host. To turn it on, commit the install, then run
+  `install.sh --update --sandbox`. This repository keeps it on.
 - **Auto mode reads its trust settings from user settings only.** Put
   `autoMode.environment` in `~/.claude/settings.json`, and keep `"$defaults"` in it.
 - **Prompt injection defeats written rules.** Never leave an agent with write tools

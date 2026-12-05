@@ -578,6 +578,13 @@ if [ -x "$ROOT/install.sh" ]; then
     && ! grep -q '^profile sandbox$' "$target/.claude/scaffold-version" \
     && ok "install.sh without --sandbox leaves the Bash sandbox off" \
     || bad "install.sh turned the Bash sandbox on without --sandbox"
+  # install.sh refuses a target with uncommitted changes, so the opt-in
+  # command it prints must come after a commit.
+  mkdir -p "$tmp/fresh-note"; git -C "$tmp/fresh-note" init -q -b main
+  case "$("$SNAP/install.sh" "$tmp/fresh-note" 2>&1)" in
+    *"commit the install, then run install.sh --update --sandbox"*) ok "install.sh says to commit the install before it turns the sandbox on" ;;
+    *) bad "install.sh prints an opt-in command that fails on the uncommitted install" ;;
+  esac
 
   for path in \
     "CLAUDE.md" "README.md" ".gitignore" \
@@ -1228,7 +1235,7 @@ PY
     && ok "--update turns off a sandbox that an older install shipped and the project never changed" \
     || bad "--update kept the unchanged sandbox of an older install"
   case "$old_out" in
-    *"the Bash sandbox is now opt-in"*"install.sh --update --sandbox"*) ok "--update says that the sandbox is now opt-in, and how to keep it" ;;
+    *"the Bash sandbox is now opt-in"*"commit this update, then run: install.sh --update --sandbox"*) ok "--update says that the sandbox is now opt-in, and to commit before it turns it back on" ;;
     *) bad "--update turned the sandbox off without saying how to keep it" ;;
   esac
   "$SNAP/install.sh" --update "$tmp/old-custom" >/dev/null 2>&1
