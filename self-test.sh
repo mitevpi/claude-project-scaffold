@@ -1068,6 +1068,20 @@ PY
     && grep -q '^profile frontend$' "$sb/.claude/scaffold-version" \
     && ok "install.sh --update keeps the recorded sandbox profile" \
     || bad "install.sh --update lost the sandbox profile [$(sb_settings)]"
+
+  # A profile added on a later --update is new to the project. The installed
+  # commit already shipped the profile's files, but the project never had
+  # them, so --update must not treat them as files the project removed.
+  late="$tmp/late-profiles"
+  mkdir -p "$late"; git -C "$late" init -q -b main
+  "$SNAP/install.sh" "$late" >/dev/null 2>&1
+  git -C "$late" add -A && git -C "$late" -c user.name=t -c user.email=t@t commit -qm install
+  "$SNAP/install.sh" --update --frontend --sandbox "$late" >/dev/null 2>&1
+  [ -f "$late/.claude/rules/frontend-design.md" ] \
+    && [ "$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("enabledPlugins", {}).get("impeccable@impeccable"), d.get("sandbox", {}).get("enabled"))' "$late/.claude/settings.json" 2>/dev/null)" = "True True" ] \
+    && grep -q '^profile frontend$' "$late/.claude/scaffold-version" && grep -q '^profile sandbox$' "$late/.claude/scaffold-version" \
+    && ok "--update --frontend --sandbox adds both profiles to a project installed without them" \
+    || bad "--update did not add a profile that the project chose after its install"
   python3 - "$sb" <<'PY'
 import re, sys, pathlib
 root = pathlib.Path(sys.argv[1])

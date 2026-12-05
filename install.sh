@@ -73,6 +73,7 @@ variant_set=0
 force=0
 update=0
 frontend=0
+frontend_recorded=0
 sandbox=0
 sandbox_recorded=0
 target=""
@@ -178,7 +179,10 @@ if [ "$update" -eq 1 ]; then
     variant=$(awk '$1 == "variant" { print $2 }' "$VERSION_FILE")
     [ -n "$variant" ] || variant="full"
   fi
-  grep -q '^profile frontend$' "$VERSION_FILE" && frontend=1
+  if grep -q '^profile frontend$' "$VERSION_FILE"; then
+    frontend=1
+    frontend_recorded=1
+  fi
   if grep -q '^profile sandbox$' "$VERSION_FILE"; then
     sandbox=1
     sandbox_recorded=1
@@ -335,10 +339,12 @@ fi
 # A project with a UI gets the Impeccable rules and the plugin settings. The
 # rule file is project content once installed, so --update treats it like the
 # agents and skills: it refreshes an unchanged copy and keeps a customised one.
+# A profile that the old install did not record is new to the project, so it
+# installs as on a first run, even on --update.
 if [ "$frontend" -eq 1 ]; then
   rules_src="$SRC/profiles/frontend/rules/frontend-design.md"
   rules_dest="$TARGET/.claude/rules/frontend-design.md"
-  if [ "$update" -eq 1 ]; then
+  if [ "$update" -eq 1 ] && [ "$frontend_recorded" -eq 1 ]; then
     update_file "$rules_src" "$rules_dest" "profiles/frontend/rules/frontend-design.md"
     old_overlay=""
     if [ -n "$old_commit" ]; then
