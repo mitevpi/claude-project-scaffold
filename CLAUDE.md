@@ -18,7 +18,7 @@ enforce parts of it: delete one only with its mentions here.
 
 - **Shipped files:** `settings.json`, `agents/`, `hooks/`, `scripts/`, `skills/`,
   `.worktreeinclude`, the two `CLAUDE-*.md` templates, `README-template.md`, and
-  `profiles/frontend/`. `install.sh` copies them from the committed `HEAD`, never from
+  `profiles/`. `install.sh` copies them from the committed `HEAD`, never from
   the working tree, and `install.sh --update` merges them three ways against the
   commit that `.claude/scaffold-version` records.
 - **Files that stay here:** `install.sh`, `self-test.sh`, `docs/` (this repository's

@@ -17,7 +17,7 @@ mistakes. The goal is work that you can review, not work that you must trust.
 | --- | --- |
 | `CLAUDE.md` | The manual that Claude reads at the start of each session: commands, architecture, and working rules. |
 | `README.md` | A short template for people. |
-| `.claude/settings.json` | Permission rules, the Bash sandbox, and the hooks. It also removes Claude's co-author line from commits. |
+| `.claude/settings.json` | Permission rules and the hooks. It also removes Claude's co-author line from commits. |
 | `.claude/hooks/` | Stop a subagent from changing branches or pushing, block destructive git commands, format each edited file, and show each new session the work already in progress. |
 | `.claude/agents/` | `researcher` and `reviewer` can only read. `implementer` and `wave-implementer` can write. Their brief names the files, and `wave-implementer` works in its own worktree. |
 | `.claude/scripts/` | `check.sh` and `format.sh`, which you fill in. `land-branch.sh` rebases a finished branch onto the base and fast-forwards it after the check passes. `check-claude-md.sh` checks the install. |
@@ -58,6 +58,7 @@ into yours by hand. Start with the Commands table and the invariants.
 | *(none)* | Other people share the repository, or `main` is protected. The agent works on a separate base branch. |
 | `--light` | You work alone and own `main`. The agent commits to `main`. |
 | `--frontend` | The project has a UI. It sets up the [Impeccable](https://impeccable.style) design plugin. |
+| `--sandbox` | You want the Bash sandbox. It limits where a command writes and which hosts it reaches, but it blocks some tools. See [docs/safety.md](docs/safety.md). |
 
 With `--frontend`, each person installs the plugin once per machine:
 

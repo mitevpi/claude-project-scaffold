@@ -13,7 +13,8 @@ is not a security boundary. Run untrusted work in a container.
      "don't ask again" never removes it. The scaffold does not ask before a push,
      `land-branch.sh`, or `check.sh`.
    - The Bash sandbox limits where a command writes and which hosts it reaches. It is
-     the only control that sees what a command does, not only its text.
+     the only control that sees what a command does, not only its text. It is on only
+     when the install used `--sandbox`.
    - `block-subagent-git.sh` limits what a subagent can do with git (see below).
 2. **Agent definitions.** `researcher` and `reviewer` have no write tools and no shell,
    so they cannot change a file, whatever their prompt says.
@@ -68,9 +69,12 @@ Every other git command depends on the permission mode.
   isolated agent can still write into the main checkout.
 - **Parallel agents share ports, databases, and caches** unless each brief names its own.
   `.worktreeinclude` copies local config into each worktree, but not installed packages.
-- **The sandbox has a cost.** It keeps `.git/worktrees` and `.git/config` read-only, so
-  `git worktree add` outside `land-branch.sh` needs a retry outside the sandbox. Set
-  `sandbox.enabled` to `false` if it gets in the way. The check then warns.
+- **The sandbox is opt-in.** It blocks tools that write outside the project, such as a
+  tool's folder in the home directory, and hosts that are not on its list. It also keeps
+  `.git/worktrees` and `.git/config` read-only, so `git worktree add` outside
+  `land-branch.sh` needs a retry outside the sandbox. Without it, a command can write
+  where you can write and reach any host. Turn it on with `install.sh --update
+  --sandbox`. This repository keeps it on.
 - **Auto mode reads its trust settings from user settings only.** Put
   `autoMode.environment` in `~/.claude/settings.json`, and keep `"$defaults"` in it.
 - **Prompt injection defeats written rules.** Never leave an agent with write tools

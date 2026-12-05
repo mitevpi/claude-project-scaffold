@@ -45,8 +45,8 @@ Impeccable is a user-scope plugin: one install per machine serves every project.
 - **Do not run `impeccable hooks on`.** It writes Claude Code settings from a binary,
   past the ask rules that guard them. The plugin already wires its hooks. If
   `impeccable hooks status` reports them unwired, tell the owner instead.
-- **The launcher downloads its engine once per machine.** Approve that network access
-  when the sandbox asks for it.
+- **The launcher downloads its engine once per machine.** If the project uses the Bash
+  sandbox, approve that network access when the sandbox asks for it.
 
 ## Copy
 
