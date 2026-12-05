@@ -1789,6 +1789,29 @@ for s in "$ROOT"/scripts/*.sh; do
         || bad ".claude/scripts/$b is not a symlink to ../../scripts/$b" ;;
   esac
 done
+# A three-way merge drops a setting that upstream dropped, but only when the
+# project kept the value that upstream shipped. A changed value is the
+# project's own choice.
+mg_tmp=$(mk_tmp)
+printf '{"sandbox": {"enabled": true}, "env": {"A": "1", "B": "2"}}\n' > "$mg_tmp/old.json"
+printf '{"env": {"A": "1"}}\n' > "$mg_tmp/src.json"
+cp "$mg_tmp/old.json" "$mg_tmp/plain.json"
+mg_out=$(python3 "$ROOT/dev/merge-settings.py" "$mg_tmp/src.json" "$mg_tmp/plain.json" "$mg_tmp/old.json" 2>&1)
+[ "$mg_out" = "0 2" ] \
+  && [ "$(python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print("sandbox" in d, d["env"])' "$mg_tmp/plain.json")" = "False {'A': '1'}" ] \
+  && ok "merge-settings.py drops a key and a sub-key that upstream dropped, when the project did not change them" \
+  || bad "merge-settings.py kept an unchanged setting that upstream dropped [$mg_out]"
+printf '{"sandbox": {"enabled": true, "filesystem": {"allowWrite": ["~/.x"]}}, "env": {"A": "1", "B": "3"}}\n' > "$mg_tmp/custom.json"
+cp "$mg_tmp/custom.json" "$mg_tmp/custom.before"
+mg_out=$(python3 "$ROOT/dev/merge-settings.py" "$mg_tmp/src.json" "$mg_tmp/custom.json" "$mg_tmp/old.json" 2>&1)
+[ "$mg_out" = "0 0" ] && cmp -s "$mg_tmp/custom.json" "$mg_tmp/custom.before" \
+  && ok "merge-settings.py keeps a dropped setting that the project changed" \
+  || bad "merge-settings.py removed a setting that the project changed [$mg_out]"
+cp "$mg_tmp/old.json" "$mg_tmp/twoway.json"
+[ "$(python3 "$ROOT/dev/merge-settings.py" "$mg_tmp/src.json" "$mg_tmp/twoway.json" 2>&1)" = "0 0" ] \
+  && ok "merge-settings.py removes nothing without the installed settings" \
+  || bad "merge-settings.py removed a setting in a two-way merge"
+rm -rf "$mg_tmp"
 df_tmp=$(mk_tmp)
 cp "$ROOT/.claude/settings.json" "$df_tmp/settings.json"
 [ "$(python3 "$ROOT/dev/merge-settings.py" "$ROOT/settings.json" "$df_tmp/settings.json" 2>&1)" = "0 0" ] \

@@ -22,6 +22,9 @@ three-way, as install.sh --update needs:
 - A rule or hook command that OLD had and SOURCE dropped is removed from the
   target. That also replaces a hook whose command changed upstream, instead
   of registering both.
+- A top-level key or a sub-key that OLD had and SOURCE dropped is removed
+  from the target, but only when the target still holds the value of OLD.
+  A changed value is the project's own choice, so it stays.
 
 The file is rewritten only when something changed, so a second install
 leaves it byte-identical. Prints "ADDED REMOVED". Exits 1 on invalid JSON in
@@ -123,6 +126,19 @@ for key, value in src.items():
             if sub not in dest[key] and not offered(key, sub):
                 dest[key][sub] = sub_value
                 added += 1
+if old is not None:
+    for key, old_value in old.items():
+        if key in ("permissions", "hooks") or key not in dest:
+            continue
+        if key not in src:
+            if dest[key] == old_value:
+                del dest[key]
+                removed += 1
+        elif isinstance(old_value, dict) and isinstance(src[key], dict) and isinstance(dest[key], dict):
+            for sub, sub_value in old_value.items():
+                if sub not in src[key] and sub in dest[key] and dest[key][sub] == sub_value:
+                    del dest[key][sub]
+                    removed += 1
 
 if added or removed:
     with open(dest_path, "w") as f:
