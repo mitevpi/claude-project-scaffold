@@ -969,6 +969,12 @@ PY
   "$lt/.claude/scripts/check-claude-md.sh" "$lt" >/dev/null 2>&1 \
     && ok "check-claude-md.sh passes on a filled light install" \
     || bad "check-claude-md.sh failed on a filled light install"
+  lt_out=$(HOME="$tmp/no-home" "$lt/.claude/scripts/check-claude-md.sh" "$lt" 2>&1)
+  case "$lt_out" in
+    *"warn  the Bash sandbox"*) bad "check-claude-md.sh warns about a sandbox that the project did not opt into" ;;
+    *"ok    the Bash sandbox is off"*"install.sh --update --sandbox"*) ok "check-claude-md.sh reports the sandbox as off, with the opt-in command" ;;
+    *) bad "check-claude-md.sh did not report the opt-in sandbox" ;;
+  esac
 
   # --frontend adds the Impeccable profile: the rule file, the plugin settings,
   # and an ignore entry for the per-machine config only. It combines with
@@ -1055,6 +1061,24 @@ PY
     && grep -q '^profile frontend$' "$sb/.claude/scaffold-version" \
     && ok "install.sh --update keeps the recorded sandbox profile" \
     || bad "install.sh --update lost the sandbox profile [$(sb_settings)]"
+  python3 - "$sb" <<'PY'
+import re, sys, pathlib
+root = pathlib.Path(sys.argv[1])
+for name in ("CLAUDE.md", "README.md"):
+    p = root / name
+    text = re.sub(r"<!--\s*TEMPLATE USAGE.*?-->\n?", "", p.read_text(), flags=re.S)
+    p.write_text(re.sub(r"\{\{[^}]*\}\}", "placeholder", text))
+PY
+  case "$(HOME="$tmp/no-home" "$sb/.claude/scripts/check-claude-md.sh" "$sb" 2>&1)" in
+    *"ok    the Bash sandbox is on"*) ok "check-claude-md.sh reports the sandbox of a --sandbox install as on" ;;
+    *) bad "check-claude-md.sh did not report the sandbox of a --sandbox install as on" ;;
+  esac
+  printf '{"sandbox": {"enabled": false}}\n' > "$sb/.claude/settings.local.json"
+  case "$(HOME="$tmp/no-home" "$sb/.claude/scripts/check-claude-md.sh" "$sb" 2>&1)" in
+    *"warn  "*"profile sandbox"*) ok "check-claude-md.sh warns when the sandbox profile is recorded but the sandbox is off" ;;
+    *) bad "check-claude-md.sh accepted a recorded sandbox profile with the sandbox off" ;;
+  esac
+  rm -f "$sb/.claude/settings.local.json"
 
   # --force overwrites, and git can undo it, because the tree was clean.
   ft="$tmp/force-target"

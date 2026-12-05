@@ -188,11 +188,19 @@ for kind in ("commit", "pr"):
     elif value:
         print("warn attribution.%s is set, so Claude Code adds attribution the manual forbids: %r" % (kind, value))
 # The sandbox limits where Bash may write and what it may reach on the
-# network. It is the one control here that reads effects, not command text.
-if effective("sandbox").get("enabled") is not True:
-    print("warn the Bash sandbox is off. Set sandbox.enabled to true: the deny rules and hooks read command text, and only the sandbox limits what a command actually writes")
-else:
+# network. It is opt-in, because it also blocks tools that projects need.
+# It is a fault only when the install chose the sandbox profile.
+try:
+    with open(os.path.join(sys.argv[4], ".claude", "scaffold-version")) as f:
+        sandbox_profile = "profile sandbox" in f.read().splitlines()
+except OSError:
+    sandbox_profile = False
+if effective("sandbox").get("enabled") is True:
     print("ok the Bash sandbox is on")
+elif sandbox_profile:
+    print("warn the install records profile sandbox, but the Bash sandbox is off. Set sandbox.enabled to true, or remove the profile line from .claude/scaffold-version")
+else:
+    print("ok the Bash sandbox is off. To limit what a command writes and reaches, run install.sh --update --sandbox")
 if effective("env").get("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH") != "1":
     print("warn CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is not \"1\" in the env block, so a subagent may spawn subagents of its own")
 
