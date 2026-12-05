@@ -211,9 +211,14 @@ PY
 [ "$(setting '[g.get("matcher") for g in d["hooks"]["PostToolUse"] for h in g["hooks"] if "format-on-edit.sh" in h["command"]][0]')" = "Edit|Write|MultiEdit" ] \
   && ok "settings.json registers format-on-edit.sh after Edit, Write, and MultiEdit" \
   || bad "settings.json does not register format-on-edit.sh under PostToolUse"
-[ "$(setting 'd["sandbox"]["enabled"]')" = "True" ] \
-  && ok "settings.json turns the Bash sandbox on" \
-  || bad "settings.json does not turn the Bash sandbox on"
+# The sandbox blocks tools that real projects use, so an install gets it only
+# with --sandbox. The profile holds it, with the land-branch.sh exclusion.
+[ "$(setting '"sandbox" in d')" = "False" ] \
+  && ok "settings.json leaves the Bash sandbox to the sandbox profile" \
+  || bad "settings.json still turns the Bash sandbox on for every install"
+[ "$(python3 -c 'import json, sys; s = json.load(open(sys.argv[1]))["sandbox"]; print(s["enabled"], s["excludedCommands"])' "$ROOT/profiles/sandbox/settings.json" 2>/dev/null)" = "True ['.claude/scripts/land-branch.sh *']" ] \
+  && ok "the sandbox profile turns the sandbox on and excludes land-branch.sh" \
+  || bad "profiles/sandbox/settings.json does not turn the sandbox on with the land-branch.sh exclusion"
 # An allow rule must never reach a command that a deny or ask rule guards.
 # Claude Code checks deny and ask first, but an overlap would still say that
 # the scaffold means to allow it.
@@ -569,6 +574,10 @@ if [ -x "$ROOT/install.sh" ]; then
   else
     bad "install.sh failed"
   fi
+  [ "$(python3 -c 'import json, sys; print("sandbox" in json.load(open(sys.argv[1])))' "$target/.claude/settings.json" 2>/dev/null)" = "False" ] \
+    && ! grep -q '^profile sandbox$' "$target/.claude/scaffold-version" \
+    && ok "install.sh without --sandbox leaves the Bash sandbox off" \
+    || bad "install.sh turned the Bash sandbox on without --sandbox"
 
   for path in \
     "CLAUDE.md" "README.md" ".gitignore" \
@@ -1030,6 +1039,23 @@ PY
     && ok "install.sh --update keeps the recorded variant and frontend profile" \
     || bad "install.sh --update lost the frontend profile"
 
+  # --sandbox adds the sandbox profile. It combines with --light and
+  # --frontend, and the record makes --update keep it.
+  sb="$tmp/sandbox-target"
+  mkdir -p "$sb"; git -C "$sb" init -q -b main
+  "$SNAP/install.sh" --light --frontend --sandbox "$sb" >/dev/null 2>&1
+  sb_settings() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(d.get("sandbox", {}).get("enabled"), d.get("enabledPlugins", {}).get("impeccable@impeccable"), "block-subagent-git.sh" in json.dumps(d["hooks"]))' "$sb/.claude/settings.json" 2>/dev/null; }
+  [ "$(sb_settings)" = "True True True" ] \
+    && grep -q '^profile frontend$' "$sb/.claude/scaffold-version" && grep -q '^profile sandbox$' "$sb/.claude/scaffold-version" \
+    && ok "install.sh --light --frontend --sandbox turns the sandbox on, keeps both profiles, and keeps the base hooks" \
+    || bad "install.sh --sandbox did not combine with --light and --frontend [$(sb_settings)]"
+  git -C "$sb" add -A && git -C "$sb" -c user.name=t -c user.email=t@t commit -qm install
+  "$SNAP/install.sh" --update "$sb" >/dev/null 2>&1
+  [ "$(sb_settings)" = "True True True" ] && grep -q '^profile sandbox$' "$sb/.claude/scaffold-version" \
+    && grep -q '^profile frontend$' "$sb/.claude/scaffold-version" \
+    && ok "install.sh --update keeps the recorded sandbox profile" \
+    || bad "install.sh --update lost the sandbox profile [$(sb_settings)]"
+
   # --force overwrites, and git can undo it, because the tree was clean.
   ft="$tmp/force-target"
   mkdir -p "$ft"; git -C "$ft" init -q -b main
@@ -1147,6 +1173,49 @@ h["command"] = h["command"] + " # v2"'
     *researcher.md*) ok "--update names the customised file that upstream deleted" ;;
     *) bad "--update did not report the customised file that upstream deleted" ;;
   esac
+
+  # Installs made before the sandbox became opt-in. The scaffold of that time
+  # shipped the sandbox in settings.json. --update turns an unchanged one off
+  # and says how to keep it, keeps one the project changed, and keeps it on
+  # with --sandbox.
+  cp "$SNAP/settings.json" "$tmp/settings.now"
+  python3 - "$SNAP/settings.json" "$SNAP/profiles/sandbox/settings.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+d["sandbox"] = json.load(open(sys.argv[2]))["sandbox"]
+with open(sys.argv[1], "w") as f:
+    json.dump(d, f, indent=2)
+    f.write("\n")
+PY
+  git -C "$SNAP" add settings.json && git -C "$SNAP" commit -qm "the scaffold before the opt-in sandbox"
+  for name in old-plain old-custom old-keep; do
+    mkdir -p "$tmp/$name"; git -C "$tmp/$name" init -q -b main
+    "$SNAP/install.sh" "$tmp/$name" >/dev/null 2>&1
+  done
+  settings_edit "$tmp/old-custom/.claude/settings.json" 'd["sandbox"]["filesystem"] = {"allowWrite": ["~/.x"]}'
+  for name in old-plain old-custom old-keep; do
+    git -C "$tmp/$name" add -A && git -C "$tmp/$name" -c user.name=t -c user.email=t@t commit -qm install
+  done
+  cp "$tmp/settings.now" "$SNAP/settings.json"
+  git -C "$SNAP" add settings.json && git -C "$SNAP" commit -qm "the opt-in sandbox"
+  old_sandbox() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("sandbox"))' "$tmp/$1/.claude/settings.json" 2>/dev/null; }
+  old_out=$("$SNAP/install.sh" --update "$tmp/old-plain" 2>&1)
+  [ "$(old_sandbox old-plain)" = "None" ] \
+    && ok "--update turns off a sandbox that an older install shipped and the project never changed" \
+    || bad "--update kept the unchanged sandbox of an older install"
+  case "$old_out" in
+    *"the Bash sandbox is now opt-in"*"install.sh --update --sandbox"*) ok "--update says that the sandbox is now opt-in, and how to keep it" ;;
+    *) bad "--update turned the sandbox off without saying how to keep it" ;;
+  esac
+  "$SNAP/install.sh" --update "$tmp/old-custom" >/dev/null 2>&1
+  [ "$(old_sandbox old-custom)" = "{'enabled': True, 'excludedCommands': ['.claude/scripts/land-branch.sh *'], 'filesystem': {'allowWrite': ['~/.x']}}" ] \
+    && ok "--update keeps a sandbox block that the project changed" \
+    || bad "--update changed a customised sandbox block [$(old_sandbox old-custom)]"
+  "$SNAP/install.sh" --update --sandbox "$tmp/old-keep" >/dev/null 2>&1
+  [ "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["sandbox"]["enabled"])' "$tmp/old-keep/.claude/settings.json" 2>/dev/null)" = "True" ] \
+    && grep -q '^profile sandbox$' "$tmp/old-keep/.claude/scaffold-version" \
+    && ok "--update --sandbox keeps the sandbox on and records the profile" \
+    || bad "--update --sandbox did not keep the sandbox on"
   echo
 fi
 
@@ -1817,6 +1886,9 @@ cp "$ROOT/.claude/settings.json" "$df_tmp/settings.json"
 [ "$(python3 "$ROOT/dev/merge-settings.py" "$ROOT/settings.json" "$df_tmp/settings.json" 2>&1)" = "0 0" ] \
   && ok ".claude/settings.json holds every payload rule, hook, and key" \
   || bad ".claude/settings.json lacks part of the payload settings. Merge settings.json into it."
+[ "$(python3 "$ROOT/dev/merge-settings.py" "$ROOT/profiles/sandbox/settings.json" "$df_tmp/settings.json" 2>&1)" = "0 0" ] \
+  && ok "this repository keeps the sandbox profile on" \
+  || bad ".claude/settings.json lacks the sandbox profile. This repository relies on the sandbox."
 rm -rf "$df_tmp"
 df_out=$("$ROOT/.claude/scripts/check-claude-md.sh" "$ROOT" 2>&1); df_code=$?
 case "$df_out" in

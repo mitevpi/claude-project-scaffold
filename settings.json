@@ -11,12 +11,6 @@
   "worktree": {
     "baseRef": "head"
   },
-  "sandbox": {
-    "enabled": true,
-    "excludedCommands": [
-      ".claude/scripts/land-branch.sh *"
-    ]
-  },
   "permissions": {
     "allow": [
       "Bash(git status:*)",

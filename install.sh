@@ -8,6 +8,8 @@
 #   ./install.sh --update <target-repo>   bring an earlier install up to date
 #   ./install.sh --frontend <target-repo> add the Impeccable frontend profile;
 #                                          combines with --light and --update
+#   ./install.sh --sandbox <target-repo>  turn on the Bash sandbox; combines
+#                                          with --light, --frontend, and --update
 #
 # It installs the scaffold's committed HEAD, never its working tree, so a
 # stray local file such as a .DS_Store never reaches a target. It records the
@@ -19,7 +21,8 @@
 # names it. A file the project deleted stays deleted. A file that upstream
 # deleted is removed, unless the project customised it. The settings merge
 # works the same way: it adds a rule only when it is new upstream, and it
-# drops a rule or hook command that upstream dropped. It never touches
+# drops a rule or hook command that upstream dropped. It also drops a key that
+# upstream dropped, if the project kept the value that upstream shipped. It never touches
 # CLAUDE.md or README.md. It tells you when their templates changed
 # upstream, and how to see the change.
 #
@@ -45,6 +48,14 @@
 #   and a .gitignore entry for .impeccable/config.local.json
 # The profile is recorded, so --update keeps it.
 #
+# With --sandbox:
+#   profiles/sandbox/settings.json             merged into .claude/settings.json:
+#                                              it turns on the Bash sandbox
+# The sandbox is opt-in because it blocks tools that write outside the
+# project or reach a new host. The profile is recorded, so --update keeps it.
+# An --update without it turns off a sandbox that an older install shipped,
+# unless the project changed that block.
+#
 # It never overwrites an existing file unless you pass --force. It reports
 # every file it skipped, so nothing goes missing quietly.
 #
@@ -62,6 +73,8 @@ variant_set=0
 force=0
 update=0
 frontend=0
+sandbox=0
+sandbox_recorded=0
 target=""
 
 while [ $# -gt 0 ]; do
@@ -71,6 +84,7 @@ while [ $# -gt 0 ]; do
     --force)  force=1; shift ;;
     --update) update=1; shift ;;
     --frontend) frontend=1; shift ;;
+    --sandbox) sandbox=1; shift ;;
     -h|--help)
       awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       exit 0
@@ -91,7 +105,7 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -z "$target" ]; then
-  echo "usage: ./install.sh [--light] [--frontend] [--force | --update] <target-repo>" >&2
+  echo "usage: ./install.sh [--light] [--frontend] [--sandbox] [--force | --update] <target-repo>" >&2
   exit 2
 fi
 
@@ -165,6 +179,10 @@ if [ "$update" -eq 1 ]; then
     [ -n "$variant" ] || variant="full"
   fi
   grep -q '^profile frontend$' "$VERSION_FILE" && frontend=1
+  if grep -q '^profile sandbox$' "$VERSION_FILE"; then
+    sandbox=1
+    sandbox_recorded=1
+  fi
   if ! git -C "$SCAFFOLD" cat-file -e "$old_commit^{commit}" 2>/dev/null; then
     echo "note: this scaffold checkout does not hold the installed commit $old_commit."
     echo "      Every file that differs is treated as customised and kept."
@@ -334,11 +352,40 @@ if [ "$frontend" -eq 1 ]; then
   fi
 fi
 
+# --- The sandbox profile -------------------------------------------------------
+# The Bash sandbox limits where a command writes and which hosts it reaches.
+# It is opt-in, because it also blocks tools that real projects need.
+if [ "$sandbox" -eq 1 ]; then
+  if [ "$update" -eq 1 ]; then
+    # The old profile settings count only when the old install had the
+    # profile. Otherwise --update --sandbox would treat the sandbox as one
+    # the project removed, and leave it off.
+    old_overlay=""
+    if [ -n "$old_commit" ] && [ "$sandbox_recorded" -eq 1 ]; then
+      old_overlay="$SRC/.installed-sandbox-settings.json"
+      git -C "$SCAFFOLD" show "$old_commit:profiles/sandbox/settings.json" > "$old_overlay" 2>/dev/null || : > "$old_overlay"
+    fi
+    merge_settings "$SRC/profiles/sandbox/settings.json" "$TARGET/.claude/settings.json" "$old_overlay"
+  else
+    merge_settings "$SRC/profiles/sandbox/settings.json" "$TARGET/.claude/settings.json"
+  fi
+elif [ "$update" -eq 1 ] && [ -n "$old_commit" ] \
+  && python3 -c 'import json, sys
+try:
+    old = json.load(open(sys.argv[1]))
+except ValueError:
+    old = {}
+sys.exit(0 if "sandbox" in old and "sandbox" not in json.load(open(sys.argv[2])) else 1)' "$old_settings" "$TARGET/.claude/settings.json" 2>/dev/null; then
+  echo "  note  the Bash sandbox is now opt-in, so this update turned it off."
+  echo "        To keep it on, run: install.sh --update --sandbox $TARGET"
+fi
+
 # The version record is what makes a later --update possible.
 mkdir -p "$TARGET/.claude"
 printf '# Written by claude-scaffold install.sh. install.sh --update reads it.\ncommit %s\nvariant %s\n' \
   "$new_commit" "$variant" > "$VERSION_FILE"
 [ "$frontend" -eq 1 ] && printf 'profile frontend\n' >> "$VERSION_FILE"
+[ "$sandbox" -eq 1 ] && printf 'profile sandbox\n' >> "$VERSION_FILE"
 
 # The hooks and scripts must stay executable through the copy.
 find "$TARGET/.claude/hooks" "$TARGET/.claude/scripts" -type f -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
@@ -461,6 +508,11 @@ Frontend profile:
   - Then run /impeccable init in Claude Code. It writes PRODUCT.md and
     DESIGN.md. Commit both.
 FRONT
+fi
+
+if [ "$sandbox" -eq 0 ]; then
+  echo
+  echo "The Bash sandbox is off. To turn it on, run install.sh --update --sandbox."
 fi
 
 if [ "$skipped" -gt 0 ]; then
